@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/typical-developers/main-discord-bot/cmd/bot/handlers"
+	"github.com/typical-developers/main-discord-bot/common"
 	"github.com/typical-developers/main-discord-bot/internal/database"
 	"github.com/typical-developers/main-discord-bot/internal/disgox"
 )
@@ -72,8 +73,8 @@ func (c *messageEmbedsCommand) openSettings(_ discord.SlashCommandInteractionDat
 	}
 
 	for _, list := range [][]snowflake.ID{settings.DisabledChannels, settings.IgnoredChannels, settings.IgnoredRoles} {
-		if len(list) > maxSelectValues {
-			return disgox.UserErrorf("One of the message embed lists has more than %d entries, which is more than the settings window can show.", maxSelectValues)
+		if len(list) > common.MaxSelectValues {
+			return disgox.UserErrorf("One of the message embed lists has more than %d entries, which is more than the settings window can show.", common.MaxSelectValues)
 		}
 	}
 
@@ -81,7 +82,7 @@ func (c *messageEmbedsCommand) openSettings(_ discord.SlashCommandInteractionDat
 		return discord.NewChannelSelectMenu(customID, "None").
 			WithChannelTypes(messageEmbedChannelTypes...).
 			WithMinValues(0).
-			WithMaxValues(maxSelectValues).
+			WithMaxValues(common.MaxSelectValues).
 			WithRequired(false).
 			SetDefaultValues(selected...)
 	}
@@ -97,7 +98,7 @@ func (c *messageEmbedsCommand) openSettings(_ discord.SlashCommandInteractionDat
 			discord.NewLabel("Ignored Roles",
 				discord.NewRoleSelectMenu(embedsIgnoredRolesInput, "None").
 					WithMinValues(0).
-					WithMaxValues(maxSelectValues).
+					WithMaxValues(common.MaxSelectValues).
 					WithRequired(false).
 					SetDefaultValues(settings.IgnoredRoles...),
 			).WithDescription("Message links sent by members with these roles are not embedded."),
@@ -109,10 +110,10 @@ func (c *messageEmbedsCommand) openSettings(_ discord.SlashCommandInteractionDat
 // saveSettings saves everything in the settings modal.
 func (c *messageEmbedsCommand) saveSettings(e *handler.ModalEvent) error {
 	settings := database.MessageEmbedSettings{
-		IsEnabled:        modalCheckbox(e.Data, embedsEnabledInput),
-		DisabledChannels: modalChannelIDs(e.Data, embedsDisabledChannelsInput),
-		IgnoredChannels:  modalChannelIDs(e.Data, embedsIgnoredChannelsInput),
-		IgnoredRoles:     modalRoleIDs(e.Data, embedsIgnoredRolesInput),
+		IsEnabled:        common.ModalCheckbox(e.Data, embedsEnabledInput),
+		DisabledChannels: common.ModalChannelIDs(e.Data, embedsDisabledChannelsInput),
+		IgnoredChannels:  common.ModalChannelIDs(e.Data, embedsIgnoredChannelsInput),
+		IgnoredRoles:     common.ModalRoleIDs(e.Data, embedsIgnoredRolesInput),
 	}
 
 	if err := e.DeferCreateMessage(true); err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/typical-developers/main-discord-bot/cmd/bot/handlers"
+	"github.com/typical-developers/main-discord-bot/common"
 	"github.com/typical-developers/main-discord-bot/internal/config"
 	"github.com/typical-developers/main-discord-bot/internal/database"
 	"github.com/typical-developers/main-discord-bot/internal/database/gen"
@@ -135,7 +136,7 @@ func (c *migrateMemberProfileCommand) start(e *handler.ModalEvent) error {
 	to := toUsers[0]
 
 	scope := migrateScopeServer
-	if modalCheckbox(e.Data, migrateLinkedInput) {
+	if common.ModalCheckbox(e.Data, migrateLinkedInput) {
 		scope = migrateScopeLinked
 	}
 

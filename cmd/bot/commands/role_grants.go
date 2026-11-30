@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/typical-developers/main-discord-bot/cmd/bot/handlers"
+	"github.com/typical-developers/main-discord-bot/common"
 	"github.com/typical-developers/main-discord-bot/internal/database"
 	"github.com/typical-developers/main-discord-bot/internal/database/gen"
 	"github.com/typical-developers/main-discord-bot/internal/disgox"
@@ -142,7 +143,7 @@ func (c *roleGrantsCommand) openAddRole(_ discord.ButtonInteractionData, e *hand
 			discord.NewLabel("Given By",
 				discord.NewRoleSelectMenu(roleGrantGrantersInput, "Pick the roles").
 					WithMinValues(1).
-					WithMaxValues(maxSelectValues).
+					WithMaxValues(common.MaxSelectValues).
 					WithRequired(true),
 			).WithDescription("Members with any of these roles can give it. Pick the role itself so members who have it can too."),
 		)
@@ -166,7 +167,7 @@ func (c *roleGrantsCommand) addRole(e *handler.ModalEvent) error {
 		return disgox.UserErrorf("<@&%s> is managed by an integration, so it cannot be given to members.", role.ID)
 	}
 
-	granterRoles := modalRoleIDs(e.Data, roleGrantGrantersInput)
+	granterRoles := common.ModalRoleIDs(e.Data, roleGrantGrantersInput)
 	if len(granterRoles) == 0 {
 		return disgox.UserErrorf("Pick at least one role that can give <@&%s>.", role.ID)
 	}
@@ -206,7 +207,7 @@ func (c *roleGrantsCommand) openEditRole(_ discord.ButtonInteractionData, e *han
 			discord.NewLabel("Given By",
 				discord.NewRoleSelectMenu(roleGrantGrantersInput, "Pick the roles").
 					WithMinValues(1).
-					WithMaxValues(maxSelectValues).
+					WithMaxValues(common.MaxSelectValues).
 					WithRequired(true),
 			).WithDescription("The roles that can give the role from now on."),
 		)
@@ -225,7 +226,7 @@ func (c *roleGrantsCommand) editRole(e *handler.ModalEvent) error {
 		return disgox.UserErrorf("That role does not exist.")
 	}
 
-	granterRoles := modalRoleIDs(e.Data, roleGrantGrantersInput)
+	granterRoles := common.ModalRoleIDs(e.Data, roleGrantGrantersInput)
 	if len(granterRoles) == 0 {
 		return disgox.UserErrorf("Pick at least one role that can give <@&%s>.", roleID)
 	}
@@ -295,7 +296,7 @@ func (c *roleGrantsCommand) removeRoles(e *handler.ModalEvent) error {
 // roleGrantOptions lists role grants as select menu options, with the roles that can give them.
 // Only the first 25 role grants fit in a select menu.
 func roleGrantOptions(client *bot.Client, guildID snowflake.ID, grants []gen.GuildRoleGrant) []discord.StringSelectMenuOption {
-	grants = grants[:min(len(grants), maxSelectValues)]
+	grants = grants[:min(len(grants), common.MaxSelectValues)]
 
 	options := make([]discord.StringSelectMenuOption, len(grants))
 	for i, grant := range grants {

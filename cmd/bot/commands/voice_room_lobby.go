@@ -12,6 +12,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/typical-developers/main-discord-bot/cmd/bot/handlers"
+	"github.com/typical-developers/main-discord-bot/common"
 	"github.com/typical-developers/main-discord-bot/internal/database"
 	"github.com/typical-developers/main-discord-bot/internal/database/gen"
 	"github.com/typical-developers/main-discord-bot/internal/disgox"
@@ -126,12 +127,12 @@ func lobbySettingsModal(customID, title string, lobby gen.GuildVoiceRoomsSetting
 
 // lobbySettings reads the settings modal. Every field is set, since the modal always has all of them.
 func lobbySettings(data discord.ModalSubmitInteractionData) (database.VoiceRoomLobbySettings, error) {
-	limit, err := modalInt(data, lobbyUserLimitInput, "user limit", 0, maxVoiceUserLimit)
+	limit, err := common.ModalInt(data, lobbyUserLimitInput, "user limit", 0, maxVoiceUserLimit)
 	if err != nil {
 		return database.VoiceRoomLobbySettings{}, err
 	}
 
-	permissions := modalCheckboxGroup(data, lobbyPermissionsInput)
+	permissions := common.ModalCheckboxGroup(data, lobbyPermissionsInput)
 
 	return database.VoiceRoomLobbySettings{
 		UserLimit:      new(int32(limit)),
