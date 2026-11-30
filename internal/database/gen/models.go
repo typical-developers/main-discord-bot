@@ -118,6 +118,28 @@ type GuildProfile struct {
 	LastVoiceActivityGrant int32
 }
 
+type GuildRoleGrant struct {
+	GuildID      snowflake.ID
+	RoleID       snowflake.ID
+	GranterRoles []snowflake.ID
+	CreatedAt    pgtype.Timestamptz
+}
+
+type GuildSelfRole struct {
+	GuildID    snowflake.ID
+	CategoryID int64
+	RoleID     snowflake.ID
+}
+
+type GuildSelfRoleCategory struct {
+	CategoryID    int64
+	GuildID       snowflake.ID
+	Name          string
+	IsSingleRole  bool
+	RequiredRoles []snowflake.ID
+	CreatedAt     pgtype.Timestamptz
+}
+
 type GuildVoiceActivitySetting struct {
 	GuildID       snowflake.ID
 	IsEnabled     bool

@@ -34,17 +34,21 @@ func GlobalCommands(cfg *config.Config, db *database.Database) []Command {
 	return []Command{
 		// moderation
 		newSlowmodeCommand(),
+		newRoleCommand(db),
 
 		// server
 		newServerProfileCommand(profileCards),
 		newUserProfileMenuCommand(profileCards),
 		newServerLeaderboardCommand(db),
 		newMigrateMemberProfileCommand(cfg, db),
+		newClaimRolesCommand(db),
 
 		// server settings
 		newChatActivityCommand(db),
 		newLinkedServersCommand(db),
 		newMessageEmbedsCommand(db),
+		newRoleGrantsCommand(db),
+		newSelfRolesCommand(db),
 		newVoiceRoomLobbyCommand(db),
 	}
 }

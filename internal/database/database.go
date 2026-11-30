@@ -25,6 +25,7 @@ type Database struct {
 	Members      *members
 	Leaderboards *leaderboards
 	VoiceRooms   *voiceRooms
+	Roles        *roles
 }
 
 func New(pool *pgxpool.Pool) *Database {
@@ -73,6 +74,7 @@ func (db *Database) init() *Database {
 	db.Members = newMembers(db)
 	db.Leaderboards = newLeaderboards(db)
 	db.VoiceRooms = newVoiceRooms(db)
+	db.Roles = newRoles(db)
 
 	return db
 }
