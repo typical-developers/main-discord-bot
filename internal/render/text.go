@@ -180,6 +180,15 @@ func compact(n int) string {
 	return strconv.Itoa(n)
 }
 
+// pointsText formats a points value for the profile: full with commas below 10 million
+// ("9,876,543"), and compact from there on ("12.3M").
+func pointsText(n int) string {
+	if n > -10_000_000 && n < 10_000_000 {
+		return commas(n)
+	}
+	return compact(n)
+}
+
 // commas formats 86000 as "86,000".
 func commas(n int) string {
 	s := strconv.Itoa(n)

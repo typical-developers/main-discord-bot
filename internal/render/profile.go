@@ -221,7 +221,7 @@ func drawActivityPanel(ctx *canvas.Context, f *Fonts, r Rect, p activityPanel) {
 	textW := in.Right() - textX - math.Max(f.width(rank, rankStyle), f.width("All Time", allTimeStyle)) - 10
 	f.text(ctx, f.truncate(p.title, titleStyle, textW), textX, f.baseline(in.Y+3.5, 22, titleStyle), titleStyle, white, alignLeft)
 
-	points := compact(s.Points) + " Points"
+	points := pointsText(s.Points) + " Points"
 	if s.Points == 1 {
 		points = "1 Point"
 	}
@@ -275,7 +275,7 @@ func drawProgressBar(ctx *canvas.Context, f *Fonts, accent activityAccent, r Rec
 		if progress.Required > 0 {
 			fraction = math.Max(0, math.Min(1, float64(progress.Current)/float64(progress.Required)))
 		}
-		label = compact(progress.Current) + " / " + compact(progress.Required)
+		label = pointsText(progress.Current) + " / " + pointsText(progress.Required)
 	}
 
 	if fraction > 0 {
