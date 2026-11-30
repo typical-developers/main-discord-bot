@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -191,8 +192,11 @@ func (c *serverLeaderboardCommand) paginationRow(card leaderboardCard) discord.A
 const (
 	leaderboardPageSize = 15
 
-	// how many leaderboard members are looked up at once.
+	// how many leaderboard members are looked up at once, when they're looked up one by one.
 	leaderboardLookups = 5
+
+	// how long to wait for Discord to answer a bulk member request.
+	leaderboardMembersTimeout = 5 * time.Second
 )
 
 type leaderboardCard struct {
@@ -248,46 +252,78 @@ func (c *serverLeaderboardCommand) load(ctx context.Context, client *bot.Client,
 	return card, nil
 }
 
-// members looks up the username and avatar of everyone on a leaderboard page, from
-// disgo's member cache where possible. Members who left the server are looked up as users, and
-// anyone who can't be found (for example, deleted accounts) is shown as an unknown user with the
-// default avatar for their ID.
+// members looks up the username and avatar of everyone on a leaderboard page, from disgo's member
+// cache where possible. Members who aren't cached are requested together in one gateway request.
+// Only people still in the server are looked up: anyone who left (or whose account was deleted) is
+// shown as an unknown user with the default avatar for their ID.
 func (c *serverLeaderboardCommand) members(ctx context.Context, client *bot.Client, guildID snowflake.ID, entries []database.LeaderboardEntry) map[snowflake.ID]leaderboardMember {
 	avatarOpts := []discord.CDNOpt{discord.WithSize(64), discord.WithFormat(discord.FileFormatPNG)}
+	fromMember := func(m discord.Member) leaderboardMember {
+		return leaderboardMember{Username: m.User.Username, AvatarURL: m.EffectiveAvatarURL(avatarOpts...)}
+	}
 
+	members := make(map[snowflake.ID]leaderboardMember, len(entries))
+	var missing []snowflake.ID
+
+	for _, entry := range entries {
+		if member, ok := client.Caches.Member(guildID, entry.MemberID); ok {
+			members[entry.MemberID] = fromMember(member)
+			continue
+		}
+		missing = append(missing, entry.MemberID)
+	}
+
+	if len(missing) > 0 {
+		reqCtx, cancel := context.WithTimeout(ctx, leaderboardMembersTimeout)
+		fetched, err := disgox.RequestMembers(reqCtx, client, guildID, missing)
+		cancel()
+
+		if err != nil {
+			slog.Warn("failed to request leaderboard members, looking them up one by one",
+				slog.String("guild_id", guildID.String()), slog.Any("err", err))
+			fetched = c.membersByID(ctx, client, guildID, missing)
+		}
+
+		for _, member := range fetched {
+			members[member.User.ID] = fromMember(member)
+		}
+	}
+
+	// anyone left over isn't in the server.
+	for _, id := range missing {
+		if _, ok := members[id]; ok {
+			continue
+		}
+		// a discriminator of 0 picks the default avatar from the ID, like Discord does.
+		unknown := discord.User{ID: id, Discriminator: "0"}
+		members[id] = leaderboardMember{Username: "Unknown User", AvatarURL: unknown.DefaultAvatarURL(avatarOpts...)}
+	}
+
+	return members
+}
+
+// membersByID looks members up one at a time through the API, for when the bulk gateway request
+// fails. Anyone who isn't in the server is left out.
+func (c *serverLeaderboardCommand) membersByID(ctx context.Context, client *bot.Client, guildID snowflake.ID, userIDs []snowflake.ID) []discord.Member {
 	var (
 		mu      sync.Mutex
-		members = make(map[snowflake.ID]leaderboardMember, len(entries))
+		members = make([]discord.Member, 0, len(userIDs))
 		wg      sync.WaitGroup
 		slots   = make(chan struct{}, leaderboardLookups)
 	)
 
-	for _, entry := range entries {
-		if member, ok := client.Caches.Member(guildID, entry.MemberID); ok {
-			members[entry.MemberID] = leaderboardMember{
-				Username:  member.User.Username,
-				AvatarURL: member.EffectiveAvatarURL(avatarOpts...),
-			}
-			continue
-		}
-
+	for _, id := range userIDs {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 
-			var member leaderboardMember
-			if m, err := disgox.GetMember(client, guildID, entry.MemberID, rest.WithCtx(ctx)); err == nil {
-				member = leaderboardMember{Username: m.User.Username, AvatarURL: m.EffectiveAvatarURL(avatarOpts...)}
-			} else if user, err := client.Rest.GetUser(entry.MemberID, rest.WithCtx(ctx)); err == nil {
-				member = leaderboardMember{Username: user.Username, AvatarURL: user.EffectiveAvatarURL(avatarOpts...)}
-			} else {
-				// a discriminator of 0 picks the default avatar from the ID, like Discord does.
-				unknown := discord.User{ID: entry.MemberID, Discriminator: "0"}
-				member = leaderboardMember{Username: "Unknown User", AvatarURL: unknown.DefaultAvatarURL(avatarOpts...)}
+			member, err := disgox.GetMember(client, guildID, id, rest.WithCtx(ctx))
+			if err != nil {
+				return
 			}
 
 			mu.Lock()
-			members[entry.MemberID] = member
+			members = append(members, member)
 			mu.Unlock()
 		})
 	}

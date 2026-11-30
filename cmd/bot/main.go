@@ -20,6 +20,7 @@ import (
 	"github.com/typical-developers/main-discord-bot/cmd/bot/tasks"
 	"github.com/typical-developers/main-discord-bot/internal/config"
 	"github.com/typical-developers/main-discord-bot/internal/database"
+	"github.com/typical-developers/main-discord-bot/internal/disgox"
 	"github.com/typical-developers/main-discord-bot/internal/emojis"
 	disgoredis "github.com/typical-developers/main-discord-bot/pkg/disgo-redis"
 	"github.com/typical-developers/main-discord-bot/typical"
@@ -89,6 +90,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create client: %w", err)
 	}
+
+	// lets members be requested in bulk by ID without the privileged GUILD_MEMBERS intent.
+	disgox.InstallMemberRequests(client)
 
 	// the application ID comes from the token, so this shows which bot is logging in.
 	slog.Info("logging in", slog.String("application_id", client.ApplicationID.String()))
