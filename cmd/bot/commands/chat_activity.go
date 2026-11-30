@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/typical-developers/main-discord-bot/cmd/bot/handlers"
+	"github.com/typical-developers/main-discord-bot/common"
 	"github.com/typical-developers/main-discord-bot/internal/database"
 	"github.com/typical-developers/main-discord-bot/internal/database/gen"
 	"github.com/typical-developers/main-discord-bot/internal/disgox"
@@ -91,8 +92,8 @@ func (c *chatActivityCommand) openSettings(_ discord.SlashCommandInteractionData
 		return err
 	}
 
-	if len(settings.DenyRoles) > maxSelectValues {
-		return disgox.UserErrorf("There are more than %d denied roles, which is more than the settings window can show.", maxSelectValues)
+	if len(settings.DenyRoles) > common.MaxSelectValues {
+		return disgox.UserErrorf("There are more than %d denied roles, which is more than the settings window can show.", common.MaxSelectValues)
 	}
 
 	modal := discord.NewModalCreate(chatActivitySettingsID, "Chat Activity Settings").
@@ -115,7 +116,7 @@ func (c *chatActivityCommand) openSettings(_ discord.SlashCommandInteractionData
 			discord.NewLabel("Denied Roles",
 				discord.NewRoleSelectMenu(activityDenyRolesInput, "None").
 					WithMinValues(0).
-					WithMaxValues(maxSelectValues).
+					WithMaxValues(common.MaxSelectValues).
 					WithRequired(false).
 					SetDefaultValues(settings.DenyRoles...),
 			).WithDescription("Members with any of these roles don't earn chat activity points."),
@@ -126,18 +127,18 @@ func (c *chatActivityCommand) openSettings(_ discord.SlashCommandInteractionData
 
 // saveSettings saves everything in the settings modal.
 func (c *chatActivityCommand) saveSettings(e *handler.ModalEvent) error {
-	cooldown, err := modalInt(e.Data, activityCooldownInput, "cooldown", 0, math.MaxInt32)
+	cooldown, err := common.ModalInt(e.Data, activityCooldownInput, "cooldown", 0, math.MaxInt32)
 	if err != nil {
 		return err
 	}
 
-	amount, err := modalInt(e.Data, activityAmountInput, "points per grant", 0, math.MaxInt32)
+	amount, err := common.ModalInt(e.Data, activityAmountInput, "points per grant", 0, math.MaxInt32)
 	if err != nil {
 		return err
 	}
 
-	enabled := modalCheckbox(e.Data, activityEnabledInput)
-	denyRoles := modalRoleIDs(e.Data, activityDenyRolesInput)
+	enabled := common.ModalCheckbox(e.Data, activityEnabledInput)
+	denyRoles := common.ModalRoleIDs(e.Data, activityDenyRolesInput)
 
 	if err := e.DeferCreateMessage(true); err != nil {
 		return err
@@ -261,7 +262,7 @@ func (c *chatActivityCommand) addRole(e *handler.ModalEvent) error {
 		return disgox.UserErrorf("<@&%s> is managed by an integration, so it cannot be given to members.", role.ID)
 	}
 
-	requiredPoints, err := modalInt(e.Data, activityRequiredPointsInput, "required points", 0, math.MaxInt32)
+	requiredPoints, err := common.ModalInt(e.Data, activityRequiredPointsInput, "required points", 0, math.MaxInt32)
 	if err != nil {
 		return err
 	}
@@ -320,7 +321,7 @@ func (c *chatActivityCommand) editRole(e *handler.ModalEvent) error {
 		return disgox.UserErrorf("That role does not exist.")
 	}
 
-	requiredPoints, err := modalInt(e.Data, activityRequiredPointsInput, "required points", 0, math.MaxInt32)
+	requiredPoints, err := common.ModalInt(e.Data, activityRequiredPointsInput, "required points", 0, math.MaxInt32)
 	if err != nil {
 		return err
 	}
@@ -390,7 +391,7 @@ func (c *chatActivityCommand) removeRoles(e *handler.ModalEvent) error {
 // activityRoleOptions lists activity roles as select menu options, with their required points.
 // Only the first 25 roles fit in a select menu.
 func activityRoleOptions(client *bot.Client, guildID snowflake.ID, roles []gen.GetGuildActivityRolesRow) []discord.StringSelectMenuOption {
-	roles = roles[:min(len(roles), maxSelectValues)]
+	roles = roles[:min(len(roles), common.MaxSelectValues)]
 
 	options := make([]discord.StringSelectMenuOption, len(roles))
 	for i, role := range roles {

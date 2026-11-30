@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/typical-developers/main-discord-bot/cmd/bot/handlers"
+	"github.com/typical-developers/main-discord-bot/common"
 	"github.com/typical-developers/main-discord-bot/internal/database"
 	"github.com/typical-developers/main-discord-bot/internal/database/gen"
 	"github.com/typical-developers/main-discord-bot/internal/disgox"
@@ -112,14 +113,14 @@ func selfRoleCategoryModal(customID, title string, category gen.GetSelfRoleCateg
 			discord.NewLabel("Roles",
 				discord.NewRoleSelectMenu(selfRolesRolesInput, "Pick the roles").
 					WithMinValues(1).
-					WithMaxValues(maxSelectValues).
+					WithMaxValues(common.MaxSelectValues).
 					WithRequired(true).
 					SetDefaultValues(category.Roles...),
 			).WithDescription("The roles members can claim. A role can only be in one category."),
 			discord.NewLabel("Required Roles",
 				discord.NewRoleSelectMenu(selfRolesRequiredRolesInput, "None").
 					WithMinValues(0).
-					WithMaxValues(maxSelectValues).
+					WithMaxValues(common.MaxSelectValues).
 					WithRequired(false).
 					SetDefaultValues(category.RequiredRoles...),
 			).WithDescription("Members need any of these roles to claim from the category. None lets everyone claim."),
@@ -154,8 +155,8 @@ func selfRoleCategorySettings(e *handler.ModalEvent) (database.SelfRoleCategoryS
 
 	return database.SelfRoleCategorySettings{
 		Name:          name,
-		IsSingleRole:  modalCheckbox(e.Data, selfRolesSingleRoleInput),
-		RequiredRoles: modalRoleIDs(e.Data, selfRolesRequiredRolesInput),
+		IsSingleRole:  common.ModalCheckbox(e.Data, selfRolesSingleRoleInput),
+		RequiredRoles: common.ModalRoleIDs(e.Data, selfRolesRequiredRolesInput),
 		Roles:         roleIDs,
 	}, nil
 }
