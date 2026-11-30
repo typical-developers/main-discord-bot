@@ -22,6 +22,13 @@ var (
 	ErrGuildsAlreadyLinked = errors.New("guilds are already linked")
 	ErrGuildNotLinked      = errors.New("guild is not linked to any other guilds")
 
+	// Role errors
+	ErrRoleGrantExists          = errors.New("role grant already exists")
+	ErrRoleGrantNotFound        = errors.New("role grant was not found")
+	ErrSelfRoleCategoryExists   = errors.New("self role category already exists")
+	ErrSelfRoleCategoryNotFound = errors.New("self role category was not found")
+	ErrSelfRoleInOtherCategory  = errors.New("self role is already in another category")
+
 	// Member errors
 	ErrMemberProfileExists      = errors.New("member profile already exists")
 	ErrMemberProfileNotFound    = errors.New("member profile was not found")
