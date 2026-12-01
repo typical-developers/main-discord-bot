@@ -165,6 +165,7 @@ func initCache(ctx context.Context, cfg *config.Config) (bot.ConfigOpt, func(), 
 		disgoredis.WithErrorHandler(func(err error) {
 			slog.Warn("redis cache error", slog.Any("err", err))
 		}),
+		disgoredis.WithTTL(time.Hour*1),
 	)
 
 	closeFn := func() {
