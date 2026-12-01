@@ -411,10 +411,17 @@ func leaderboardPeriod(period database.TimePeriod, now time.Time) (text string, 
 		return "All Time", ""
 	}
 
+	resetsIn = formatResetsIn(end.Sub(now))
+
+	// today's range would just be today's date twice, so it's left off.
+	if period == database.TimePeriodDaily {
+		return label, resetsIn
+	}
+
 	const date = "01/02/2006"
 	text = fmt.Sprintf("%s (%s - %s)", label, start.Format(date), end.AddDate(0, 0, -1).Format(date))
 
-	return text, formatResetsIn(end.Sub(now))
+	return text, resetsIn
 }
 
 // formatResetsIn formats the time left until a leaderboard resets, e.g. "07d 12h 10m". Units that
