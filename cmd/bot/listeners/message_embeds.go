@@ -375,6 +375,12 @@ func resolveMessageLink(ctx context.Context, client *bot.Client, db *database.Da
 		return linkedMessage{}, false
 	}
 
+	if message.WebhookID == nil {
+		if user, err := client.Rest.GetUser(message.Author.ID, rest.WithCtx(ctx)); err == nil {
+			message.Author = *user
+		}
+	}
+
 	return linkedMessage{Guild: guild, Channel: channel, Message: *message}, true
 }
 
@@ -410,6 +416,8 @@ func (l linkedMessage) Embeds(client *bot.Client) []discord.Embed {
 	if icon := l.Guild.IconURL(); icon != nil {
 		main.Footer.IconURL = *icon
 	}
+	// the author's accent colour, or white when they don't have one.
+	main.Color = 0xffffff
 	if message.Author.AccentColor != nil {
 		main.Color = *message.Author.AccentColor
 	}
