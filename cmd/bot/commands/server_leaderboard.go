@@ -284,6 +284,8 @@ type leaderboardCard struct {
 type leaderboardMember struct {
 	Username  string
 	AvatarURL string
+	// Left is set for members who aren't in the server anymore.
+	Left bool
 }
 
 // load gathers a page of a guild's activity leaderboard.
@@ -367,7 +369,7 @@ func (c *serverLeaderboardCommand) members(ctx context.Context, client *bot.Clie
 		}
 		// a discriminator of 0 picks the default avatar from the ID, like Discord does.
 		unknown := discord.User{ID: id, Discriminator: "0"}
-		members[id] = leaderboardMember{Username: "Unknown User", AvatarURL: unknown.DefaultAvatarURL(avatarOpts...)}
+		members[id] = leaderboardMember{Username: "Unknown User", AvatarURL: unknown.DefaultAvatarURL(avatarOpts...), Left: true}
 	}
 
 	return members
@@ -432,13 +434,20 @@ func (c *serverLeaderboardCommand) draw(ctx context.Context, card leaderboardCar
 	for i, entry := range card.Page.Entries {
 		member, ok := card.Members[entry.MemberID]
 		if !ok {
-			member.Username = "Unknown User"
+			member = leaderboardMember{Username: "Unknown User", Left: true}
+		}
+
+		name := "@" + member.Username
+		if member.Left {
+			// they're shown as unknown, so there's no username to mention.
+			name = member.Username
 		}
 
 		r.Rows[i] = render.LeaderboardRow{
 			Rank:  int(entry.Rank),
-			Name:  "@" + member.Username,
+			Name:  name,
 			Value: int(entry.Points),
+			Left:  member.Left,
 		}
 		if member.AvatarURL != "" {
 			wg.Go(func() { r.Rows[i].Avatar = c.images.Fetch(ctx, member.AvatarURL) })

@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"math"
 
 	"github.com/tdewolff/canvas"
@@ -40,6 +41,8 @@ type LeaderboardRow struct {
 	Avatar image.Image
 	Name   string
 	Value  int
+	// Left is set for members who are no longer in the server. Their row is greyed out.
+	Left bool
 }
 
 // leaderboard_default's geometry, in Figma pixels.
@@ -87,6 +90,9 @@ var (
 	resetFill    = hex("#0e0f18")
 	resetBorder  = hex("#2a2b3b")
 )
+
+// leftRowOpacity is how visible the rows of members who left the server are.
+const leftRowOpacity = 0.4
 
 // margin gives the leaderboard an extra unit of padding on the left and right.
 func (l LeaderboardCard) margin() (x, y float64) {
@@ -202,19 +208,29 @@ func (l LeaderboardCard) drawTable(ctx *canvas.Context, f *Fonts, r Rect) {
 			fillRoundRect(ctx, box, rowHeight/2, solid(rowHighlight))
 		}
 
+		// members who left are faded out, with a greyscale avatar.
+		textCol, avatarOpacity := color.Color(white), 1.0
+		if row.Left {
+			textCol, avatarOpacity = alpha(white, leftRowOpacity), leftRowOpacity
+		}
+
 		textTop := y + rowPadY
-		f.text(ctx, rankText(row.Rank), r.X+rowPadX, f.baseline(textTop, 24, rowRankStyle), rowRankStyle, white, alignLeft)
+		f.text(ctx, rankText(row.Rank), r.X+rowPadX, f.baseline(textTop, 24, rowRankStyle), rowRankStyle, textCol, alignLeft)
 
 		avatar := Rect{r.X + memberX, textTop, rowAvatar, rowAvatar}
 		if row.Avatar != nil {
-			drawImage(ctx, roundCorners(coverSquare(row.Avatar, rowAvatar*Scale), rowAvatar/2*Scale), avatar)
+			img := roundCorners(coverSquare(row.Avatar, rowAvatar*Scale), rowAvatar/2*Scale)
+			if row.Left {
+				img = greyOut(img, avatarOpacity)
+			}
+			drawImage(ctx, img, avatar)
 		} else {
-			fillRoundRect(ctx, avatar, rowAvatar/2, solid(hex("#5865f2")))
+			fillRoundRect(ctx, avatar, rowAvatar/2, solid(alpha(hex("#5865f2"), avatarOpacity)))
 		}
 
 		base := f.baseline(textTop, 24, rowStyle)
-		f.text(ctx, f.truncate(row.Name, rowStyle, nameMaxW), avatar.Right()+5, base, rowStyle, white, alignLeft)
-		f.text(ctx, commas(row.Value), r.X+valueRight, base, rowStyle, white, alignRight)
+		f.text(ctx, f.truncate(row.Name, rowStyle, nameMaxW), avatar.Right()+5, base, rowStyle, textCol, alignLeft)
+		f.text(ctx, commas(row.Value), r.X+valueRight, base, rowStyle, textCol, alignRight)
 
 		y += rowHeight + rowGap
 	}

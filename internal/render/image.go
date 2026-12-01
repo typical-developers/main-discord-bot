@@ -116,6 +116,19 @@ func roundCorners(img *image.RGBA, r float64) *image.RGBA {
 	return img
 }
 
+// greyOut turns img to greyscale and fades it to opacity, in place.
+func greyOut(img *image.RGBA, opacity float64) *image.RGBA {
+	for i := 0; i+3 < len(img.Pix); i += 4 {
+		p := img.Pix[i : i+4 : i+4]
+		// Rec. 601 luma. RGBA is premultiplied, so the grey stays within the alpha.
+		grey := 0.299*float64(p[0]) + 0.587*float64(p[1]) + 0.114*float64(p[2])
+		g := uint8(grey*opacity + 0.5)
+		p[0], p[1], p[2] = g, g, g
+		p[3] = uint8(float64(p[3])*opacity + 0.5)
+	}
+	return img
+}
+
 // fillVertical paints dst with a top-to-bottom gradient over what's already there.
 func fillVertical(dst *image.RGBA, stops []gradientStop) {
 	b := dst.Bounds()
