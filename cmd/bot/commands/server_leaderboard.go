@@ -352,9 +352,11 @@ func (c *serverLeaderboardCommand) draw(ctx context.Context, card leaderboardCar
 		UpdatedAt:    card.Page.UpdatedAt.Format("01/02/2006 15:04 UTC"),
 	}
 
-	// the server icon and every member's avatar are fetched together.
+	// the server icon, any emoji in the server's name, and every member's avatar are fetched
+	// together.
 	var wg sync.WaitGroup
 	wg.Go(func() { r.GuildIcon = c.images.Fetch(ctx, card.GuildIcon) })
+	wg.Go(func() { render.PrefetchEmoji(ctx, card.GuildName) })
 
 	for i, entry := range card.Page.Entries {
 		member, ok := card.Members[entry.MemberID]

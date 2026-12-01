@@ -33,9 +33,22 @@ func (f *Fonts) face(s textStyle, col color.Color) *canvas.FontFace {
 	return face
 }
 
-// width returns the advance width of str.
+// width returns the advance width of str, including its emoji.
 func (f *Fonts) width(str string, s textStyle) float64 {
-	return f.face(s, color.Black).TextWidth(str)
+	return f.runsWidth(textRuns(str), s)
+}
+
+func (f *Fonts) runsWidth(runs []textRun, s textStyle) float64 {
+	face := f.face(s, color.Black)
+	w := 0.0
+	for _, run := range runs {
+		if run.emoji != nil {
+			w += emojiAdvance * s.Size
+			continue
+		}
+		w += face.TextWidth(run.text)
+	}
+	return w
 }
 
 // baseline returns the baseline y for a line of text in a Figma text layer whose box starts at
@@ -68,20 +81,44 @@ func anchor(x, w float64, a align) float64 {
 	return x
 }
 
-// text draws str in a solid colour with its baseline at y, anchored at x.
+// text draws str in a solid colour with its baseline at y, anchored at x. Emoji are drawn as
+// images (see PrefetchEmoji).
 func (f *Fonts) text(ctx *canvas.Context, str string, x, y float64, s textStyle, col color.Color, a align) {
-	x = anchor(x, f.width(str, s), a)
-	ctx.DrawText(x, y, canvas.NewTextLine(f.face(s, col), str, canvas.Left))
+	f.drawRuns(ctx, str, x, y, s, col, a, true)
+}
+
+// drawRuns draws str's text and, when withEmoji is set, its emoji images. Without them the emoji
+// still take up their space, e.g. so a text shadow lines up with the text drawn over it.
+func (f *Fonts) drawRuns(ctx *canvas.Context, str string, x, y float64, s textStyle, col color.Color, a align, withEmoji bool) {
+	runs := textRuns(str)
+	x = anchor(x, f.runsWidth(runs, s), a)
+
+	face := f.face(s, col)
+	for _, run := range runs {
+		if run.emoji != nil {
+			advance := emojiAdvance * s.Size
+			if withEmoji {
+				drawEmoji(ctx, run.emoji, x+advance/2, y-emojiRaise*s.Size, emojiSize*s.Size)
+			}
+			x += advance
+			continue
+		}
+
+		ctx.DrawText(x, y, canvas.NewTextLine(face, run.text, canvas.Left))
+		x += face.TextWidth(run.text)
+	}
 }
 
 // paintText draws str filled with p (a solid colour or a gradient across the text's width).
+// Gradient text is drawn as one outline, so emoji in it aren't drawn as images; it's only used
+// for ranks.
 func (f *Fonts) paintText(ctx *canvas.Context, str string, x, y float64, s textStyle, p paint, a align) {
 	if !p.isGradient() {
 		f.text(ctx, str, x, y, s, p.solid, a)
 		return
 	}
 
-	w := f.width(str, s)
+	w := f.face(s, color.Black).TextWidth(str)
 	x = anchor(x, w, a)
 
 	path, _ := f.face(s, color.White).ToPath(str)
@@ -113,33 +150,49 @@ func (f *Fonts) blurredShadow(ctx *canvas.Context, str string, x, y float64, s t
 	each := 1 - math.Pow(1-opacity, 1/float64(layers))
 	col := alpha(color.Black, each)
 
-	f.text(ctx, str, x, y, s, col, a)
+	// emoji are left out: drawing them faintly at every offset would smear them.
+	f.drawRuns(ctx, str, x, y, s, col, a, false)
 	for ring := 1; ring <= rings; ring++ {
 		r := spread * float64(ring) / rings
 		for i := range steps {
 			angle := 2 * math.Pi * float64(i) / steps
-			f.text(ctx, str, x+r*math.Cos(angle), y+r*math.Sin(angle), s, col, a)
+			f.drawRuns(ctx, str, x+r*math.Cos(angle), y+r*math.Sin(angle), s, col, a, false)
 		}
 	}
 }
 
-// truncate shortens str with an ellipsis so it fits within maxW.
+// truncate shortens str with an ellipsis so it fits within maxW. Emoji are never cut in half.
 func (f *Fonts) truncate(str string, s textStyle, maxW float64) string {
 	if f.width(str, s) <= maxW {
 		return str
 	}
 
-	r := []rune(str)
-	lo, hi := 0, len(r)-1
+	// where str can be cut, in bytes: between any two characters, except inside an emoji.
+	cuts := []int{0}
+	pos := 0
+	for _, seg := range splitEmoji(str) {
+		if seg.code == "" {
+			for i := range seg.text {
+				if i > 0 {
+					cuts = append(cuts, pos+i)
+				}
+			}
+		}
+		pos += len(seg.text)
+		cuts = append(cuts, pos)
+	}
+
+	// the last cut is the whole string, which doesn't fit.
+	lo, hi := 0, len(cuts)-2
 	for lo < hi {
 		mid := (lo + hi + 1) / 2
-		if f.width(string(r[:mid])+"…", s) <= maxW {
+		if f.width(str[:cuts[mid]]+"…", s) <= maxW {
 			lo = mid
 		} else {
 			hi = mid - 1
 		}
 	}
-	return string(r[:lo]) + "…"
+	return str[:cuts[lo]] + "…"
 }
 
 // compact shortens numbers from 1,000 up: 999 stays "999", 1,250 is "1.2K", 86,000 is "86K",
