@@ -16,6 +16,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/typical-developers/main-discord-bot/cmd/bot/handlers"
+	"github.com/typical-developers/main-discord-bot/common"
 	"github.com/typical-developers/main-discord-bot/internal/database"
 	"github.com/typical-developers/main-discord-bot/internal/disgox"
 	"github.com/typical-developers/main-discord-bot/internal/emojis"
@@ -84,6 +85,8 @@ func (c *serverLeaderboardCommand) Register(r handler.Router) {
 	r.Group(func(r handler.Router) {
 		r.Use(handlers.RequireOriginalInvoker)
 		r.ButtonComponent("/page/{page}/{type}/{period}", c.paginate)
+		r.ButtonComponent("/jump/{total}/{type}/{period}", c.openJump)
+		r.Modal("/jump/{total}/{type}/{period}", c.jump)
 	})
 }
 
@@ -144,6 +147,74 @@ func (c *serverLeaderboardCommand) paginate(_ discord.ButtonInteractionData, e *
 	return err
 }
 
+// leaderboardPageInput is the page number typed into the jump to page modal.
+const leaderboardPageInput = "page"
+
+// openJump opens a modal to jump to a page, from the page number button between the arrows.
+// The input only fits as many digits as the last page has, so a page past it is rejected when
+// the modal is submitted.
+func (c *serverLeaderboardCommand) openJump(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	total, err := strconv.Atoi(e.Vars["total"])
+	if err != nil || total < 1 {
+		return fmt.Errorf("invalid leaderboard page count %q", e.Vars["total"])
+	}
+
+	activityType := database.ActivityType(e.Vars["type"])
+	period := database.TimePeriod(e.Vars["period"])
+	if !activityType.Valid() || !period.Valid() {
+		return fmt.Errorf("invalid leaderboard %q/%q", activityType, period)
+	}
+
+	modal := discord.NewModalCreate(jumpID(total, activityType, period), "Jump to Page").
+		AddComponents(
+			discord.NewLabel("Page",
+				discord.NewShortTextInput(leaderboardPageInput).
+					WithPlaceholder(fmt.Sprintf("1 - %d", total)).
+					WithMinLength(1).
+					WithMaxLength(len(strconv.Itoa(total))).
+					WithRequired(true),
+			).WithDescription(fmt.Sprintf("A page from 1 to %d.", total)),
+		)
+
+	return e.Modal(modal)
+}
+
+// jump shows the page entered in the jump to page modal.
+func (c *serverLeaderboardCommand) jump(e *handler.ModalEvent) error {
+	total, err := strconv.Atoi(e.Vars["total"])
+	if err != nil || total < 1 {
+		return fmt.Errorf("invalid leaderboard page count %q", e.Vars["total"])
+	}
+
+	activityType := database.ActivityType(e.Vars["type"])
+	period := database.TimePeriod(e.Vars["period"])
+	if !activityType.Valid() || !period.Valid() {
+		return fmt.Errorf("invalid leaderboard %q/%q", activityType, period)
+	}
+
+	page, err := common.ModalInt(e.Data, leaderboardPageInput, "page", 1, int64(total))
+	if err != nil {
+		return err
+	}
+
+	if err := e.DeferUpdateMessage(); err != nil {
+		return err
+	}
+
+	update, err := c.render(e.Ctx, e.Client(), *e.GuildID(), activityType, period, int(page))
+	if err != nil {
+		return err
+	}
+
+	_, err = e.UpdateInteractionResponse(update)
+	return err
+}
+
+// jumpID is the custom ID of the page number button and the jump to page modal it opens.
+func jumpID(total int, activityType database.ActivityType, period database.TimePeriod) string {
+	return fmt.Sprintf("/server-leaderboard/jump/%d/%s/%s", total, activityType, period)
+}
+
 // render builds a leaderboard page.
 func (c *serverLeaderboardCommand) render(ctx context.Context, client *bot.Client, guildID snowflake.ID, activityType database.ActivityType, period database.TimePeriod, page int) (discord.MessageUpdate, error) {
 	card, err := c.load(ctx, client, guildID, activityType, period, page)
@@ -177,9 +248,9 @@ func (c *serverLeaderboardCommand) paginationRow(card leaderboardCard) discord.A
 		discord.NewPrimaryButton("", pageID(current-1)).
 			WithEmoji(emojis.Component(emojis.EmojiPreviousArrow)).
 			WithDisabled(current <= 1),
-		// a label only, it isn't routed.
-		discord.NewSecondaryButton(fmt.Sprintf("%d / %d", current, total), "/server-leaderboard/page-label").
-			AsDisabled(),
+		// opens the jump to page modal; there's nowhere to jump with only one page.
+		discord.NewSecondaryButton(fmt.Sprintf("%d / %d", current, total), jumpID(total, card.ActivityType, card.Period)).
+			WithDisabled(total <= 1),
 		discord.NewPrimaryButton("", pageID(current+1)).
 			WithEmoji(emojis.Component(emojis.EmojiNextArrow)).
 			WithDisabled(current >= total),
