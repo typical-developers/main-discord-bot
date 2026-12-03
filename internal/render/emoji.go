@@ -62,8 +62,8 @@ func storeEmoji(code string, img image.Image) {
 }
 
 // PrefetchEmoji downloads the images for the emoji in texts that haven't been downloaded yet.
-// Call it before drawing a card with those texts: cards draw emoji from what's already been
-// downloaded, and draw any others (including ones that failed to download) as plain text.
+// Cards draw emoji from what's already been downloaded, and draw any others (including ones that
+// failed to download) as plain text. Prefetch does this along with fetching fallback fonts.
 func PrefetchEmoji(ctx context.Context, texts ...string) {
 	need := map[string]struct{}{}
 	for _, text := range texts {
@@ -287,35 +287,38 @@ var bmpEmoji = [][2]rune{
 	{0x2B55, 0x2B55}, {0x3030, 0x3030}, {0x303D, 0x303D}, {0x3297, 0x3297}, {0x3299, 0x3299},
 }
 
-// textRun is a piece of a line of text: plain text, or an emoji drawn as an image.
+// textRun is a piece of a line of text: plain text in one font, or an emoji drawn as an image.
 type textRun struct {
 	text  string
+	font  *loadedFont
 	emoji image.Image
 }
 
-// textRuns splits str into plain text and the emoji that have images. Emoji without one stay in
-// the text.
-func textRuns(str string) []textRun {
+// textRuns splits str into the emoji that have images, and plain text split by font (see
+// splitFonts). Emoji without an image stay in the text.
+func (f *Fonts) textRuns(str string, s textStyle) []textRun {
 	var (
 		runs  []textRun
 		plain strings.Builder
 	)
+	flush := func() {
+		if plain.Len() > 0 {
+			runs = append(runs, f.splitFonts(plain.String(), s)...)
+			plain.Reset()
+		}
+	}
+
 	for _, seg := range splitEmoji(str) {
 		if seg.code != "" {
 			if img, _ := lookupEmoji(seg.code); img != nil {
-				if plain.Len() > 0 {
-					runs = append(runs, textRun{text: plain.String()})
-					plain.Reset()
-				}
+				flush()
 				runs = append(runs, textRun{text: seg.text, emoji: img})
 				continue
 			}
 		}
 		plain.WriteString(seg.text)
 	}
-	if plain.Len() > 0 {
-		runs = append(runs, textRun{text: plain.String()})
-	}
+	flush()
 	return runs
 }
 

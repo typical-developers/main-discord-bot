@@ -18,8 +18,14 @@ type textStyle struct {
 // millimetres: px → pt is ×72/25.4.
 const ptPerUnit = 72 / 25.4
 
+// face returns style s's Fixel face in a colour.
 func (f *Fonts) face(s textStyle, col color.Color) *canvas.FontFace {
-	key := faceKey{s, toRGBA(col)}
+	return f.fontFace(f.primary[s.Font], s.Size, col)
+}
+
+// fontFace returns a face of lf at a size (in drawing units) and colour.
+func (f *Fonts) fontFace(lf *loadedFont, size float64, col color.Color) *canvas.FontFace {
+	key := faceKey{lf, size, toRGBA(col)}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -28,25 +34,25 @@ func (f *Fonts) face(s textStyle, col color.Color) *canvas.FontFace {
 		return face
 	}
 
-	face := f.families[s.Font].Face(s.Size*ptPerUnit, key.color, canvas.FontRegular)
+	face := lf.family.Face(size*ptPerUnit, key.color, canvas.FontRegular)
 	f.faces[key] = face
 	return face
 }
 
-// width returns the advance width of str, including its emoji.
+// width returns the advance width of str, including its emoji and any characters drawn with
+// fallback fonts.
 func (f *Fonts) width(str string, s textStyle) float64 {
-	return f.runsWidth(textRuns(str), s)
+	return f.runsWidth(f.textRuns(str, s), s)
 }
 
 func (f *Fonts) runsWidth(runs []textRun, s textStyle) float64 {
-	face := f.face(s, color.Black)
 	w := 0.0
 	for _, run := range runs {
 		if run.emoji != nil {
 			w += emojiAdvance * s.Size
 			continue
 		}
-		w += face.TextWidth(run.text)
+		w += f.fontFace(run.font, s.Size, color.Black).TextWidth(run.text)
 	}
 	return w
 }
@@ -82,7 +88,7 @@ func anchor(x, w float64, a align) float64 {
 }
 
 // text draws str in a solid colour with its baseline at y, anchored at x. Emoji are drawn as
-// images (see PrefetchEmoji).
+// images and characters Fixel doesn't have are drawn with fallback fonts (see Prefetch).
 func (f *Fonts) text(ctx *canvas.Context, str string, x, y float64, s textStyle, col color.Color, a align) {
 	f.drawRuns(ctx, str, x, y, s, col, a, true)
 }
@@ -90,10 +96,9 @@ func (f *Fonts) text(ctx *canvas.Context, str string, x, y float64, s textStyle,
 // drawRuns draws str's text and, when withEmoji is set, its emoji images. Without them the emoji
 // still take up their space, e.g. so a text shadow lines up with the text drawn over it.
 func (f *Fonts) drawRuns(ctx *canvas.Context, str string, x, y float64, s textStyle, col color.Color, a align, withEmoji bool) {
-	runs := textRuns(str)
+	runs := f.textRuns(str, s)
 	x = anchor(x, f.runsWidth(runs, s), a)
 
-	face := f.face(s, col)
 	for _, run := range runs {
 		if run.emoji != nil {
 			advance := emojiAdvance * s.Size
@@ -104,14 +109,15 @@ func (f *Fonts) drawRuns(ctx *canvas.Context, str string, x, y float64, s textSt
 			continue
 		}
 
+		face := f.fontFace(run.font, s.Size, col)
 		ctx.DrawText(x, y, canvas.NewTextLine(face, run.text, canvas.Left))
 		x += face.TextWidth(run.text)
 	}
 }
 
 // paintText draws str filled with p (a solid colour or a gradient across the text's width).
-// Gradient text is drawn as one outline, so emoji in it aren't drawn as images; it's only used
-// for ranks.
+// Gradient text is drawn as one outline in Fixel, so emoji and fallback fonts aren't used in it;
+// it's only used for ranks.
 func (f *Fonts) paintText(ctx *canvas.Context, str string, x, y float64, s textStyle, p paint, a align) {
 	if !p.isGradient() {
 		f.text(ctx, str, x, y, s, p.solid, a)
@@ -172,8 +178,9 @@ func (f *Fonts) truncate(str string, s textStyle, maxW float64) string {
 	pos := 0
 	for _, seg := range splitEmoji(str) {
 		if seg.code == "" {
-			for i := range seg.text {
-				if i > 0 {
+			for i, r := range seg.text {
+				// accents and joiners stay with the character before them.
+				if i > 0 && !isMark(r) && !ignorable(r) {
 					cuts = append(cuts, pos+i)
 				}
 			}

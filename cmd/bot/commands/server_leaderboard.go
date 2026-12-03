@@ -425,12 +425,12 @@ func (c *serverLeaderboardCommand) draw(ctx context.Context, card leaderboardCar
 		UpdatedAt:    card.Page.UpdatedAt.Format("01/02/2006 15:04 UTC"),
 	}
 
-	// the server icon, any emoji in the server's name, and every member's avatar are fetched
-	// together.
+	// the server icon, any emoji or fallback fonts the names need, and every member's avatar are
+	// fetched together.
 	var wg sync.WaitGroup
 	wg.Go(func() { r.GuildIcon = c.images.Fetch(ctx, card.GuildIcon) })
-	wg.Go(func() { render.PrefetchEmoji(ctx, card.GuildName) })
 
+	texts := []string{card.GuildName}
 	for i, entry := range card.Page.Entries {
 		member, ok := card.Members[entry.MemberID]
 		if !ok {
@@ -443,6 +443,7 @@ func (c *serverLeaderboardCommand) draw(ctx context.Context, card leaderboardCar
 			name = member.Username
 		}
 
+		texts = append(texts, name)
 		r.Rows[i] = render.LeaderboardRow{
 			Rank:  int(entry.Rank),
 			Name:  name,
@@ -453,6 +454,7 @@ func (c *serverLeaderboardCommand) draw(ctx context.Context, card leaderboardCar
 			wg.Go(func() { r.Rows[i].Avatar = c.images.Fetch(ctx, member.AvatarURL) })
 		}
 	}
+	wg.Go(func() { render.Prefetch(ctx, texts...) })
 	wg.Wait()
 
 	b, err := render.PNG(r, fonts, render.Scale)

@@ -312,16 +312,16 @@ func (p *profileCards) draw(ctx context.Context, card profileCard) (*discord.Fil
 		return nil, err
 	}
 
-	// the images, and any emoji in the name and role, are fetched together.
+	// the images, and any emoji or fallback fonts the name and role need, are fetched together.
 	var avatar, roleIcon image.Image
 	var wg sync.WaitGroup
 	wg.Go(func() { avatar = p.images.Fetch(ctx, card.AvatarURL) })
-	emojiTexts := []string{card.DisplayName}
+	texts := []string{card.DisplayName, card.Username}
 	if card.CurrentRole != nil {
 		wg.Go(func() { roleIcon = p.images.Fetch(ctx, card.CurrentRole.IconURL) })
-		emojiTexts = append(emojiTexts, card.CurrentRole.Name)
+		texts = append(texts, card.CurrentRole.Name)
 	}
-	wg.Go(func() { render.PrefetchEmoji(ctx, emojiTexts...) })
+	wg.Go(func() { render.Prefetch(ctx, texts...) })
 	wg.Wait()
 
 	r := render.ProfileCard{
