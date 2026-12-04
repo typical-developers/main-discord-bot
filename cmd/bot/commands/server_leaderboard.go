@@ -325,10 +325,10 @@ func (c *serverLeaderboardCommand) load(ctx context.Context, client *bot.Client,
 	return card, nil
 }
 
-// members looks up the username and avatar of everyone on a leaderboard page, from disgo's member
-// cache where possible. Members who aren't cached are requested together in one gateway request.
-// Only people still in the server are looked up: anyone who left (or whose account was deleted) is
-// shown as an unknown user with the default avatar for their ID.
+// members looks up the username and avatar of everyone on a leaderboard page from disgo's member
+// cache. Once the server's whole member list is cached, anyone who isn't cached has left. Until
+// then, members who aren't cached are requested together in one gateway request. Anyone who left
+// (or whose account was deleted) is shown as an unknown user with the default avatar for their ID.
 func (c *serverLeaderboardCommand) members(ctx context.Context, client *bot.Client, guildID snowflake.ID, entries []database.LeaderboardEntry) map[snowflake.ID]leaderboardMember {
 	avatarOpts := []discord.CDNOpt{discord.WithSize(64), discord.WithFormat(discord.FileFormatPNG)}
 	fromMember := func(m discord.Member) leaderboardMember {
@@ -346,7 +346,8 @@ func (c *serverLeaderboardCommand) members(ctx context.Context, client *bot.Clie
 		missing = append(missing, entry.MemberID)
 	}
 
-	if len(missing) > 0 {
+	// with the whole member list cached, anyone missing from it isn't in the server.
+	if len(missing) > 0 && !disgox.MembersSynced(client, guildID) {
 		reqCtx, cancel := context.WithTimeout(ctx, leaderboardMembersTimeout)
 		fetched, err := disgox.RequestMembers(reqCtx, client, guildID, missing)
 		cancel()

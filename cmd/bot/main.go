@@ -77,6 +77,9 @@ func run() error {
 				gateway.IntentGuilds,
 				gateway.IntentGuildMessages,
 				gateway.IntentGuildVoiceStates,
+				// privileged: needed to receive member joins, leaves and updates, and to request
+				// every guild's member list so the member cache is complete.
+				gateway.IntentGuildMembers,
 				// privileged: needed to read message links and GIF links in messages.
 				gateway.IntentMessageContent,
 			),
@@ -91,8 +94,8 @@ func run() error {
 		return fmt.Errorf("create client: %w", err)
 	}
 
-	// lets members be requested in bulk by ID without the privileged GUILD_MEMBERS intent.
-	disgox.InstallMemberRequests(client)
+	// caches every guild's whole member list, which disgo then keeps up to date.
+	disgox.InstallMemberChunking(ctx, client)
 
 	// the application ID comes from the token, so this shows which bot is logging in.
 	slog.Info("logging in", slog.String("application_id", client.ApplicationID.String()))
