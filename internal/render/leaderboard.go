@@ -43,6 +43,9 @@ type LeaderboardRow struct {
 	Value  int
 	// Left is set for members who are no longer in the server. Their row is greyed out.
 	Left bool
+	// Inactive is set for members who haven't been active in a long time. Their row is greyed out
+	// like a member who left, but their name is still shown.
+	Inactive bool
 }
 
 // leaderboard_default's geometry, in Figma pixels.
@@ -91,8 +94,9 @@ var (
 	resetBorder  = hex("#2a2b3b")
 )
 
-// leftRowOpacity is how visible the rows of members who left the server are.
-const leftRowOpacity = 0.4
+// fadedRowOpacity is how visible the rows of members who left the server, or who haven't been
+// active in a long time, are.
+const fadedRowOpacity = 0.4
 
 // margin gives the leaderboard an extra unit of padding on the left and right.
 func (l LeaderboardCard) margin() (x, y float64) {
@@ -216,10 +220,12 @@ func (l LeaderboardCard) drawTable(ctx *canvas.Context, f *Fonts, r Rect) {
 			fillRoundRect(ctx, box, rowHeight/2, solid(rowHighlight))
 		}
 
-		// members who left are faded out, with a greyscale avatar.
+		// members who left or have been inactive for a long time are faded out, with a greyscale
+		// avatar.
+		faded := row.Left || row.Inactive
 		textCol, avatarOpacity := color.Color(white), 1.0
-		if row.Left {
-			textCol, avatarOpacity = alpha(white, leftRowOpacity), leftRowOpacity
+		if faded {
+			textCol, avatarOpacity = alpha(white, fadedRowOpacity), fadedRowOpacity
 		}
 
 		textTop := y + rowPadY
@@ -228,7 +234,7 @@ func (l LeaderboardCard) drawTable(ctx *canvas.Context, f *Fonts, r Rect) {
 		avatar := Rect{r.X + memberX, textTop, rowAvatar, rowAvatar}
 		if row.Avatar != nil {
 			img := roundCorners(coverSquare(row.Avatar, rowAvatar*Scale), rowAvatar/2*Scale)
-			if row.Left {
+			if faded {
 				img = greyOut(img, avatarOpacity)
 			}
 			drawImage(ctx, img, avatar)

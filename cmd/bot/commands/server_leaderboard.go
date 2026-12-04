@@ -270,6 +270,12 @@ const (
 	leaderboardMembersTimeout = 5 * time.Second
 )
 
+// inactiveSince returns the time before which members count as inactive on the all time
+// leaderboard: a year before now.
+func inactiveSince(now time.Time) time.Time {
+	return now.AddDate(-1, 0, 0)
+}
+
 type leaderboardCard struct {
 	GuildName string
 	GuildIcon string
@@ -431,6 +437,10 @@ func (c *serverLeaderboardCommand) draw(ctx context.Context, card leaderboardCar
 	var wg sync.WaitGroup
 	wg.Go(func() { r.GuildIcon = c.images.Fetch(ctx, card.GuildIcon) })
 
+	// on the all time leaderboard, members who haven't been active in the last year are faded out.
+	// Members who have never been granted points have no last activity, so they're faded too.
+	cutoff := inactiveSince(time.Now())
+
 	texts := []string{card.GuildName}
 	for i, entry := range card.Page.Entries {
 		member, ok := card.Members[entry.MemberID]
@@ -450,6 +460,8 @@ func (c *serverLeaderboardCommand) draw(ctx context.Context, card leaderboardCar
 			Name:  name,
 			Value: int(entry.Points),
 			Left:  member.Left,
+
+			Inactive: card.Period == database.TimePeriodAllTime && entry.LastActive.Before(cutoff),
 		}
 		if member.AvatarURL != "" {
 			wg.Go(func() { r.Rows[i].Avatar = c.images.Fetch(ctx, member.AvatarURL) })

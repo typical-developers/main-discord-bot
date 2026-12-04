@@ -24,6 +24,10 @@ type LeaderboardEntry struct {
 	Rank     int64
 	MemberID snowflake.ID
 	Points   int32
+	// LastActive is when the member was last granted points for the activity, in this guild or
+	// any guild linked to it. It's only set on the all time leaderboard, and is zero there for
+	// members who have never been granted any.
+	LastActive time.Time
 }
 
 type LeaderboardPage struct {
@@ -99,7 +103,11 @@ func (l *leaderboards) GetPage(ctx context.Context, guildID snowflake.ID, activi
 		}
 
 		for _, row := range rows {
-			entries = append(entries, LeaderboardEntry{Rank: row.Rank, MemberID: row.MemberID, Points: row.Points})
+			entry := LeaderboardEntry{Rank: row.Rank, MemberID: row.MemberID, Points: row.Points}
+			if row.LastGrant > 0 {
+				entry.LastActive = time.Unix(int64(row.LastGrant), 0).UTC()
+			}
+			entries = append(entries, entry)
 		}
 	default:
 		rows, err := l.db.queries.GetActivityLeaderboard(ctx, l.db.dbtx, gen.GetActivityLeaderboardParams{

@@ -1,6 +1,7 @@
 -- name: GetAllTimeActivityLeaderboard :many
 -- Returns a page of the all time leaderboard. Only members with a profile in the guild are on it,
--- but their points are added up across every guild linked to it.
+-- but their points are added up across every guild linked to it. last_grant is when the member
+-- was last granted points for the activity (Unix seconds, 0 if never), in any of those guilds.
 --
 -- Guilds that aren't linked take the first branch, which reads the guild's profiles in leaderboard
 -- order straight from the activity indexes. Linked guilds have to add every member's points up
@@ -24,7 +25,13 @@
                 WHEN 'chat' THEN guild_profiles.chat_activity
                 WHEN 'voice' THEN guild_profiles.voice_activity
             END AS INT
-        ) AS points
+        ) AS points,
+        CAST (
+            CASE LOWER(@activity_type)::TEXT
+                WHEN 'chat' THEN guild_profiles.last_chat_activity_grant
+                WHEN 'voice' THEN guild_profiles.last_voice_activity_grant
+            END AS INT
+        ) AS last_grant
     FROM guild_profiles
     WHERE
         guild_profiles.guild_id = @guild_id
@@ -41,7 +48,8 @@ UNION ALL
     SELECT
         totals.member_id,
         ROW_NUMBER() OVER (ORDER BY totals.points DESC, totals.last_grant DESC) AS rank,
-        CAST(totals.points AS INT) AS points
+        CAST(totals.points AS INT) AS points,
+        CAST(totals.last_grant AS INT) AS last_grant
     FROM (
         SELECT
             own.member_id,
