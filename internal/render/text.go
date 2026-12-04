@@ -68,6 +68,28 @@ func (f *Fonts) baseline(top, boxH float64, s textStyle) float64 {
 	return top + math.Ceil(boxH/2+(winAscent-winDescent)/2*s.Size-1e-9)
 }
 
+// capHeight is Fixel's cap height, which figures share, as a fraction of the font size.
+const capHeight = 0.7
+
+// centredBaseline returns the baseline that centres a line's capitals and figures in a box that
+// starts at top and is boxH tall. Descenders hang below the centre, as in any line of text.
+//
+// It's for text inside a shape (a pill, a chip or a row): baseline's Figma placement centres the
+// font's ascent and descent, which leaves the capitals sitting about a tenth of the size high.
+func (f *Fonts) centredBaseline(top, boxH float64, s textStyle) float64 {
+	return snap(top + boxH/2 + capHeight*s.Size/2)
+}
+
+// capTop returns the top of the capitals of a line whose baseline is at base.
+func capTop(base float64, s textStyle) float64 {
+	return base - capHeight*s.Size
+}
+
+// snap rounds y to a whole output pixel.
+func snap(y float64) float64 {
+	return math.Round(y*Scale) / Scale
+}
+
 type align int
 
 const (

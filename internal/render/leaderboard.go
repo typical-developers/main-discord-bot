@@ -72,8 +72,8 @@ const (
 
 	// footer
 	footerHeight = 17
-	footerPadX   = 10
-	footerGap    = 10 // between the page, the dot and the row count
+	footerPadX   = rowPadX // lines up with the table's columns
+	footerGap    = 10      // between the page, the dot and the row count
 	footerDot    = 4
 )
 
@@ -164,7 +164,7 @@ func (l LeaderboardCard) drawHeader(ctx *canvas.Context, f *Fonts, r Rect) {
 		if images.clock != nil {
 			drawImage(ctx, images.clock, Rect{pill.X + resetPillPadX, pill.Y + 12, 20, 20})
 		}
-		f.text(ctx, l.ResetsIn, pill.Right()-resetPillPadX, f.baseline(pill.Y+11, 22, resetStyle), resetStyle, white, alignRight)
+		f.text(ctx, l.ResetsIn, pill.Right()-resetPillPadX, f.centredBaseline(pill.Y, pill.H, resetStyle), resetStyle, white, alignRight)
 	}
 
 	// the server name, then the period with a calendar icon, centred on the icon.
@@ -176,15 +176,23 @@ func (l LeaderboardCard) drawHeader(ctx *canvas.Context, f *Fonts, r Rect) {
 	maxW := infoRight - infoX
 	top := r.Y + (r.H-(nameH+gap+periodH))/2
 
-	name := f.truncate(l.GuildName, serverNameStyle, maxW)
-	f.text(ctx, name, infoX, f.baseline(top, nameH, serverNameStyle), serverNameStyle, white, alignLeft)
-
+	nameBase := f.baseline(top, nameH, serverNameStyle)
 	periodTop := top + nameH + gap
+	periodBase := f.baseline(periodTop, periodH, periodStyle)
+	calendar := Rect{infoX, periodTop + 1, 20, 20}
+
+	// the text boxes leave space above the name's capitals, so the block is moved to centre what's
+	// drawn (the name's capitals down to the calendar icon) on the server icon instead.
+	shift := snap(r.Y + r.H/2 - (capTop(nameBase, serverNameStyle)+math.Max(calendar.Bottom(), periodBase))/2)
+
+	name := f.truncate(l.GuildName, serverNameStyle, maxW)
+	f.text(ctx, name, infoX, nameBase+shift, serverNameStyle, white, alignLeft)
+
 	if images.calendar != nil {
-		drawImage(ctx, images.calendar, Rect{infoX, periodTop + 1, 20, 20})
+		drawImage(ctx, images.calendar, calendar.Offset(0, shift))
 	}
 	period := f.truncate(l.Period, periodStyle, maxW-25)
-	f.text(ctx, period, infoX+25, f.baseline(periodTop, periodH, periodStyle), periodStyle, alpha(white, 0.5), alignLeft)
+	f.text(ctx, period, infoX+25, periodBase+shift, periodStyle, alpha(white, 0.5), alignLeft)
 }
 
 // drawTable draws the column headings and the rows, highlighting every other row from the first.
@@ -215,7 +223,7 @@ func (l LeaderboardCard) drawTable(ctx *canvas.Context, f *Fonts, r Rect) {
 		}
 
 		textTop := y + rowPadY
-		f.text(ctx, rankText(row.Rank), r.X+rowPadX, f.baseline(textTop, 24, rowRankStyle), rowRankStyle, textCol, alignLeft)
+		f.text(ctx, rankText(row.Rank), r.X+rowPadX, f.centredBaseline(y, rowHeight, rowRankStyle), rowRankStyle, textCol, alignLeft)
 
 		avatar := Rect{r.X + memberX, textTop, rowAvatar, rowAvatar}
 		if row.Avatar != nil {
@@ -228,7 +236,7 @@ func (l LeaderboardCard) drawTable(ctx *canvas.Context, f *Fonts, r Rect) {
 			fillRoundRect(ctx, avatar, rowAvatar/2, solid(alpha(hex("#5865f2"), avatarOpacity)))
 		}
 
-		base := f.baseline(textTop, 24, rowStyle)
+		base := f.centredBaseline(y, rowHeight, rowStyle)
 		f.text(ctx, f.truncate(row.Name, rowStyle, nameMaxW), avatar.Right()+5, base, rowStyle, textCol, alignLeft)
 		f.text(ctx, commas(row.Value), r.X+valueRight, base, rowStyle, textCol, alignRight)
 

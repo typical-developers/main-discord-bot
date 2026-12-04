@@ -142,14 +142,26 @@ func (p ProfileCard) drawHeader(ctx *canvas.Context, f *Fonts) {
 	top := centre - blockH/2
 	maxW := float64(profileWidth - avatarX - infoX)
 
+	nameBase := f.baseline(top, nameH, nameStyle)
+	userBase := f.baseline(top+nameH, userH, usernameStyle)
+	pillTop := top + nameH + userH + gap
+
+	// the text boxes leave space above the name's capitals, so the block is moved to centre what's
+	// drawn (the name's capitals down to the pill, or the username) on the avatar instead.
+	bottom := userBase
+	if p.ChatRole != nil {
+		bottom = pillTop + pillH
+	}
+	shift := snap(centre - (capTop(nameBase, nameStyle)+bottom)/2)
+
 	name := f.truncate(p.DisplayName, nameStyle, maxW)
-	f.text(ctx, name, infoX, f.baseline(top, nameH, nameStyle), nameStyle, white, alignLeft)
+	f.text(ctx, name, infoX, nameBase+shift, nameStyle, white, alignLeft)
 
 	user := f.truncate("@"+p.Username, usernameStyle, maxW)
-	f.text(ctx, user, infoX, f.baseline(top+nameH, userH, usernameStyle), usernameStyle, alpha(white, 0.5), alignLeft)
+	f.text(ctx, user, infoX, userBase+shift, usernameStyle, alpha(white, 0.5), alignLeft)
 
 	if p.ChatRole != nil {
-		drawRolePill(ctx, f, Rect{infoX, top + nameH + userH + gap, maxW, pillH}, *p.ChatRole, chatIcon)
+		drawRolePill(ctx, f, Rect{infoX, pillTop + shift, maxW, pillH}, *p.ChatRole, chatIcon)
 	}
 }
 
@@ -187,7 +199,7 @@ func drawRolePill(ctx *canvas.Context, f *Fonts, r Rect, role ProfileRole, fallb
 		drawIcon(ctx, fallback, iconViewBox, icon, gradientOf(iconStops, 1))
 	}
 
-	f.text(ctx, name, icon.Right()+gap, f.baseline(pill.Y, pill.H, roleStyle), roleStyle, shade(col, 0.98), alignLeft)
+	f.text(ctx, name, icon.Right()+gap, f.centredBaseline(pill.Y, pill.H, roleStyle), roleStyle, shade(col, 0.98), alignLeft)
 }
 
 type activityPanel struct {
@@ -217,15 +229,20 @@ func drawActivityPanel(ctx *canvas.Context, f *Fonts, r Rect, p activityPanel) {
 	f.paintText(ctx, rank, in.Right(), f.baseline(in.Y, 34, rankStyle), rankStyle, rankPaint(s.AllTimeRank), alignRight)
 	f.text(ctx, "All Time", in.Right(), f.baseline(in.Y+34, 17, allTimeStyle), allTimeStyle, alpha(white, 0.5), alignRight)
 
+	// the title and points, centred from the title's capitals to the points' baseline on the icon.
+	titleBase := f.baseline(in.Y+3.5, 22, titleStyle)
+	pointsBase := f.baseline(in.Y+27.5, 19, pointsStyle)
+	shift := snap(circle.Y + circle.H/2 - (capTop(titleBase, titleStyle)+pointsBase)/2)
+
 	textX := in.X + 60
 	textW := in.Right() - textX - math.Max(f.width(rank, rankStyle), f.width("All Time", allTimeStyle)) - 10
-	f.text(ctx, f.truncate(p.title, titleStyle, textW), textX, f.baseline(in.Y+3.5, 22, titleStyle), titleStyle, white, alignLeft)
+	f.text(ctx, f.truncate(p.title, titleStyle, textW), textX, titleBase+shift, titleStyle, white, alignLeft)
 
 	points := pointsText(s.Points) + " Points"
 	if s.Points == 1 {
 		points = "1 Point"
 	}
-	f.text(ctx, f.truncate(points, pointsStyle, textW), textX, f.baseline(in.Y+27.5, 19, pointsStyle), pointsStyle, white, alignLeft)
+	f.text(ctx, f.truncate(points, pointsStyle, textW), textX, pointsBase+shift, pointsStyle, white, alignLeft)
 
 	// row 2: day, week and month chips.
 	x := in.X
@@ -258,8 +275,8 @@ func drawRankChip(ctx *canvas.Context, f *Fonts, accent activityAccent, x, y flo
 		gradientStop{0, toRGBA(alpha(from, 0.5))},
 		gradientStop{1, toRGBA(alpha(from, 0.2))},
 	))
-	f.text(ctx, label, x+padX, f.baseline(y+6, 17, chipLabelStyle), chipLabelStyle, alpha(white, 0.5), alignLeft)
-	f.text(ctx, value, x+padX+lw+gap, f.baseline(y+5, 19, chipValueStyle), chipValueStyle, white, alignLeft)
+	f.text(ctx, label, x+padX, f.centredBaseline(y, h, chipLabelStyle), chipLabelStyle, alpha(white, 0.5), alignLeft)
+	f.text(ctx, value, x+padX+lw+gap, f.centredBaseline(y, h, chipValueStyle), chipValueStyle, white, alignLeft)
 
 	return r.W
 }
@@ -286,7 +303,7 @@ func drawProgressBar(ctx *canvas.Context, f *Fonts, accent activityAccent, r Rec
 	}
 	strokeRoundRect(ctx, r, radius, 1, accent.paint())
 
-	base := f.baseline(r.Y+0.33, r.H, progressStyle)
+	base := f.centredBaseline(r.Y, r.H, progressStyle)
 	f.blurredShadow(ctx, label, r.X+r.W/2, base+2, progressStyle, 0.5, 2.5, alignCenter)
 	f.text(ctx, label, r.X+r.W/2, base, progressStyle, white, alignCenter)
 }
