@@ -144,6 +144,51 @@ func (q *Queries) GetActivityLeaderboardSize(ctx context.Context, db DBTX, arg G
 	return total_entries, err
 }
 
+const getActivitySummary = `-- name: GetActivitySummary :one
+SELECT
+    COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC')), 0)::INT AS points_1d,
+    COUNT(DISTINCT member_id) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC'))::INT AS members_1d,
+    COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '6 days'), 0)::INT AS points_7d,
+    COUNT(DISTINCT member_id) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '6 days')::INT AS members_7d,
+    COALESCE(SUM(earned_points), 0)::INT AS points_30d,
+    COUNT(DISTINCT member_id)::INT AS members_30d
+FROM guild_activity_grant_log
+WHERE
+    guild_id = $1
+    AND grant_type = $2
+    AND hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '29 days'
+`
+
+type GetActivitySummaryParams struct {
+	GuildID   snowflake.ID
+	GrantType string
+}
+
+type GetActivitySummaryRow struct {
+	Points1d   int32
+	Members1d  int32
+	Points7d   int32
+	Members7d  int32
+	Points30d  int32
+	Members30d int32
+}
+
+// Returns the points granted in the guild, and how many members were granted any, today (UTC)
+// and over the last 7 and 30 days, today included.
+func (q *Queries) GetActivitySummary(ctx context.Context, db DBTX, arg GetActivitySummaryParams) (GetActivitySummaryRow, error) {
+	row := db.QueryRow(ctx, getActivitySummary, arg.GuildID, arg.GrantType)
+	var i GetActivitySummaryRow
+	err := row.Scan(
+		&i.Points1d,
+		&i.Members1d,
+		&i.Points7d,
+		&i.Members7d,
+		&i.Points30d,
+		&i.Members30d,
+	)
+	return i, err
+}
+
 const getAllTimeActivityLeaderboard = `-- name: GetAllTimeActivityLeaderboard :many
 (
     SELECT
@@ -291,6 +336,206 @@ func (q *Queries) GetAllTimeActivityLeaderboardSize(ctx context.Context, db DBTX
 	var total_entries int32
 	err := row.Scan(&total_entries)
 	return total_entries, err
+}
+
+const getDailyActivityPoints = `-- name: GetDailyActivityPoints :many
+SELECT
+    EXTRACT(EPOCH FROM date_trunc('day', hour_start, 'UTC'))::BIGINT AS day,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = $1
+    AND grant_type = $2
+    AND hour_start >= date_trunc('day', now(), 'UTC') - ($3::INT - 1) * INTERVAL '1 day'
+GROUP BY day
+ORDER BY day
+`
+
+type GetDailyActivityPointsParams struct {
+	GuildID   snowflake.ID
+	GrantType string
+	Days      int32
+}
+
+type GetDailyActivityPointsRow struct {
+	Day    int64
+	Points int32
+}
+
+// Returns the points granted in the guild on each of the last @days days (UTC), today included.
+// day is the start of the day as Unix seconds. Days without any points are left out.
+func (q *Queries) GetDailyActivityPoints(ctx context.Context, db DBTX, arg GetDailyActivityPointsParams) ([]GetDailyActivityPointsRow, error) {
+	rows, err := db.Query(ctx, getDailyActivityPoints, arg.GuildID, arg.GrantType, arg.Days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetDailyActivityPointsRow
+	for rows.Next() {
+		var i GetDailyActivityPointsRow
+		if err := rows.Scan(&i.Day, &i.Points); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMemberActivitySummary = `-- name: GetMemberActivitySummary :one
+SELECT
+    COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC')), 0)::INT AS points_1d,
+    COUNT(DISTINCT date_trunc('day', hour_start, 'UTC')) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC'))::INT AS days_1d,
+    COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '6 days'), 0)::INT AS points_7d,
+    COUNT(DISTINCT date_trunc('day', hour_start, 'UTC')) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '6 days')::INT AS days_7d,
+    COALESCE(SUM(earned_points), 0)::INT AS points_30d,
+    COUNT(DISTINCT date_trunc('day', hour_start, 'UTC'))::INT AS days_30d
+FROM guild_activity_grant_log
+WHERE
+    guild_id = $1
+    AND grant_type = $2
+    AND member_id = $3
+    AND hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '29 days'
+`
+
+type GetMemberActivitySummaryParams struct {
+	GuildID   snowflake.ID
+	GrantType string
+	MemberID  snowflake.ID
+}
+
+type GetMemberActivitySummaryRow struct {
+	Points1d  int32
+	Days1d    int32
+	Points7d  int32
+	Days7d    int32
+	Points30d int32
+	Days30d   int32
+}
+
+// Returns the points granted to the member in the guild, and on how many days they were granted
+// any, today (UTC) and over the last 7 and 30 days, today included.
+func (q *Queries) GetMemberActivitySummary(ctx context.Context, db DBTX, arg GetMemberActivitySummaryParams) (GetMemberActivitySummaryRow, error) {
+	row := db.QueryRow(ctx, getMemberActivitySummary, arg.GuildID, arg.GrantType, arg.MemberID)
+	var i GetMemberActivitySummaryRow
+	err := row.Scan(
+		&i.Points1d,
+		&i.Days1d,
+		&i.Points7d,
+		&i.Days7d,
+		&i.Points30d,
+		&i.Days30d,
+	)
+	return i, err
+}
+
+const getMemberDailyActivityPoints = `-- name: GetMemberDailyActivityPoints :many
+SELECT
+    EXTRACT(EPOCH FROM date_trunc('day', hour_start, 'UTC'))::BIGINT AS day,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = $1
+    AND grant_type = $2
+    AND hour_start >= date_trunc('day', now(), 'UTC') - ($3::INT - 1) * INTERVAL '1 day'
+    AND member_id = $4
+GROUP BY day
+ORDER BY day
+`
+
+type GetMemberDailyActivityPointsParams struct {
+	GuildID   snowflake.ID
+	GrantType string
+	Days      int32
+	MemberID  snowflake.ID
+}
+
+type GetMemberDailyActivityPointsRow struct {
+	Day    int64
+	Points int32
+}
+
+// Returns the points granted to the member in the guild on each of the last @days days (UTC),
+// today included. day is the start of the day as Unix seconds. Days without any points are left
+// out.
+func (q *Queries) GetMemberDailyActivityPoints(ctx context.Context, db DBTX, arg GetMemberDailyActivityPointsParams) ([]GetMemberDailyActivityPointsRow, error) {
+	rows, err := db.Query(ctx, getMemberDailyActivityPoints,
+		arg.GuildID,
+		arg.GrantType,
+		arg.Days,
+		arg.MemberID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMemberDailyActivityPointsRow
+	for rows.Next() {
+		var i GetMemberDailyActivityPointsRow
+		if err := rows.Scan(&i.Day, &i.Points); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getTopActivityMembers = `-- name: GetTopActivityMembers :many
+SELECT
+    member_id,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = $1
+    AND grant_type = $2
+    AND hour_start >= date_trunc('day', now(), 'UTC') - ($3::INT - 1) * INTERVAL '1 day'
+GROUP BY member_id
+ORDER BY points DESC, member_id
+LIMIT $4::INT
+`
+
+type GetTopActivityMembersParams struct {
+	GuildID    snowflake.ID
+	GrantType  string
+	Days       int32
+	MaxMembers int32
+}
+
+type GetTopActivityMembersRow struct {
+	MemberID snowflake.ID
+	Points   int32
+}
+
+// Returns the members granted the most points in the guild over the last @days days (UTC), today
+// included, most first.
+func (q *Queries) GetTopActivityMembers(ctx context.Context, db DBTX, arg GetTopActivityMembersParams) ([]GetTopActivityMembersRow, error) {
+	rows, err := db.Query(ctx, getTopActivityMembers,
+		arg.GuildID,
+		arg.GrantType,
+		arg.Days,
+		arg.MaxMembers,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetTopActivityMembersRow
+	for rows.Next() {
+		var i GetTopActivityMembersRow
+		if err := rows.Scan(&i.MemberID, &i.Points); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const logActivityGrant = `-- name: LogActivityGrant :exec

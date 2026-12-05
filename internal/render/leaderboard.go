@@ -33,6 +33,9 @@ type LeaderboardCard struct {
 	TotalEntries int
 	// UpdatedAt is when the leaderboard was last updated, e.g. "11/26/2026 20:25 UTC".
 	UpdatedAt string
+
+	// memberHeading replaces the "Member" column heading when it's set.
+	memberHeading string
 }
 
 type LeaderboardRow struct {
@@ -124,79 +127,28 @@ func (l LeaderboardCard) Layout(f *Fonts) (float64, float64, func(ctx *canvas.Co
 
 // drawFooter draws "Page 1 • Showing 15 of 1,234" on the left and when it was last updated on the right.
 func (l LeaderboardCard) drawFooter(ctx *canvas.Context, f *Fonts, r Rect) {
-	col := alpha(white, 0.5)
-	base := f.baseline(r.Y, r.H, footerStyle)
-
-	x := r.X + footerPadX
-	page := fmt.Sprintf("Page %s", commas(l.Page))
-	f.text(ctx, page, x, base, footerStyle, col, alignLeft)
-	x += f.width(page, footerStyle) + footerGap
-
-	fillRoundRect(ctx, Rect{x, r.Y + (r.H-footerDot)/2, footerDot, footerDot}, footerDot/2, solid(alpha(white, 0.25)))
-	x += footerDot + footerGap
-
-	showing := fmt.Sprintf("Showing %s of %s", commas(len(l.Rows)), commas(l.TotalEntries))
-	f.text(ctx, showing, x, base, footerStyle, col, alignLeft)
-
-	if l.UpdatedAt != "" {
-		f.text(ctx, "Last Updated: "+l.UpdatedAt, r.Right()-footerPadX, base, footerStyle, col, alignRight)
+	left := []string{
+		fmt.Sprintf("Page %s", commas(l.Page)),
+		fmt.Sprintf("Showing %s of %s", commas(len(l.Rows)), commas(l.TotalEntries)),
 	}
+
+	updated := ""
+	if l.UpdatedAt != "" {
+		updated = "Last Updated: " + l.UpdatedAt
+	}
+
+	drawCardFooter(ctx, f, r, left, updated)
 }
 
 // drawHeader draws the server icon, name and period on the left and the reset pill on the right.
 func (l LeaderboardCard) drawHeader(ctx *canvas.Context, f *Fonts, r Rect) {
 	loadImages()
 
-	icon := Rect{r.X, r.Y, serverIconSize, serverIconSize}
-	if l.GuildIcon != nil {
-		drawImage(ctx, roundCorners(coverSquare(l.GuildIcon, serverIconSize*Scale), serverIconRadius*Scale), icon)
-	} else {
-		fillRoundRect(ctx, icon, serverIconRadius, solid(hex("#5865f2")))
-	}
-
-	infoX := icon.Right() + headerGap
-	infoRight := r.Right()
-
+	h := cardHeader{icon: l.GuildIcon, title: l.GuildName, subtitle: l.Period}
 	if l.ResetsIn != "" {
-		tw := f.width(l.ResetsIn, resetStyle)
-		pill := Rect{0, r.Y + (r.H-resetPillHeight)/2, resetPillPadX + 20 + resetPillGap + tw + resetPillPadX, resetPillHeight}
-		pill.X = r.Right() - pill.W
-		infoRight = pill.X - headerGap
-
-		fillRoundRect(ctx, pill, pill.H/2, solid(resetFill))
-		strokeRoundRect(ctx, pill, pill.H/2, 1, solid(resetBorder))
-		if images.clock != nil {
-			drawImage(ctx, images.clock, Rect{pill.X + resetPillPadX, pill.Y + 12, 20, 20})
-		}
-		f.text(ctx, l.ResetsIn, pill.Right()-resetPillPadX, f.centredBaseline(pill.Y, pill.H, resetStyle), resetStyle, white, alignRight)
+		h.pill = &headerPill{text: l.ResetsIn, image: images.clock}
 	}
-
-	// the server name, then the period with a calendar icon, centred on the icon.
-	const (
-		nameH   = 29
-		gap     = 5
-		periodH = 22
-	)
-	maxW := infoRight - infoX
-	top := r.Y + (r.H-(nameH+gap+periodH))/2
-
-	nameBase := f.baseline(top, nameH, serverNameStyle)
-	periodTop := top + nameH + gap
-	periodBase := f.baseline(periodTop, periodH, periodStyle)
-	calendar := Rect{infoX, periodTop + 1, 20, 20}
-
-	// the text boxes leave space above the name's capitals, so the block is moved to centre what's
-	// drawn (the name's capitals down to the calendar icon) on the server icon instead.
-	shift := snap(r.Y + r.H/2 - (capTop(nameBase, serverNameStyle)+math.Max(calendar.Bottom(), periodBase))/2)
-
-	name := f.truncate(l.GuildName, serverNameStyle, maxW)
-	f.text(ctx, name, infoX, nameBase+shift, serverNameStyle, white, alignLeft)
-
-	if images.calendar != nil {
-		drawImage(ctx, images.calendar, calendar.Offset(0, shift))
-	}
-	period := f.truncate(l.Period, periodStyle, maxW-25)
-	f.text(ctx, period, infoX+25, periodBase+shift, periodStyle, alpha(white, 0.5), alignLeft)
+	h.draw(ctx, f, r)
 }
 
 // drawTable draws the column headings and the rows, highlighting every other row from the first.
@@ -210,7 +162,11 @@ func (l LeaderboardCard) drawTable(ctx *canvas.Context, f *Fonts, r Rect) {
 
 	headingBase := f.baseline(r.Y-1, 24, columnStyle)
 	f.text(ctx, "#", r.X+rowPadX, headingBase, columnStyle, white, alignLeft)
-	f.text(ctx, "Member", r.X+memberX, headingBase, columnStyle, white, alignLeft)
+	memberHeading := l.memberHeading
+	if memberHeading == "" {
+		memberHeading = "Member"
+	}
+	f.text(ctx, memberHeading, r.X+memberX, headingBase, columnStyle, white, alignLeft)
 	f.text(ctx, l.ValueLabel, r.X+valueRight, headingBase, columnStyle, white, alignRight)
 
 	y := r.Y + tableHeaderHeight + tableGap

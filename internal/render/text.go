@@ -271,6 +271,11 @@ func pointsText(n int) string {
 	return compact(n)
 }
 
+// Commas formats 86000 as "86,000".
+func Commas(n int) string {
+	return commas(n)
+}
+
 // commas formats 86000 as "86,000".
 func commas(n int) string {
 	s := strconv.Itoa(n)

@@ -144,6 +144,84 @@ LEFT JOIN (
     GROUP BY member_id
 ) AS ranks ON ranks.member_id = m.member_id;
 
+-- name: GetDailyActivityPoints :many
+-- Returns the points granted in the guild on each of the last @days days (UTC), today included.
+-- day is the start of the day as Unix seconds. Days without any points are left out.
+SELECT
+    EXTRACT(EPOCH FROM date_trunc('day', hour_start, 'UTC'))::BIGINT AS day,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = @guild_id
+    AND grant_type = @grant_type
+    AND hour_start >= date_trunc('day', now(), 'UTC') - (sqlc.arg(days)::INT - 1) * INTERVAL '1 day'
+GROUP BY day
+ORDER BY day;
+
+-- name: GetMemberDailyActivityPoints :many
+-- Returns the points granted to the member in the guild on each of the last @days days (UTC),
+-- today included. day is the start of the day as Unix seconds. Days without any points are left
+-- out.
+SELECT
+    EXTRACT(EPOCH FROM date_trunc('day', hour_start, 'UTC'))::BIGINT AS day,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = @guild_id
+    AND grant_type = @grant_type
+    AND hour_start >= date_trunc('day', now(), 'UTC') - (sqlc.arg(days)::INT - 1) * INTERVAL '1 day'
+    AND member_id = @member_id
+GROUP BY day
+ORDER BY day;
+
+-- name: GetActivitySummary :one
+-- Returns the points granted in the guild, and how many members were granted any, today (UTC)
+-- and over the last 7 and 30 days, today included.
+SELECT
+    COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC')), 0)::INT AS points_1d,
+    COUNT(DISTINCT member_id) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC'))::INT AS members_1d,
+    COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '6 days'), 0)::INT AS points_7d,
+    COUNT(DISTINCT member_id) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '6 days')::INT AS members_7d,
+    COALESCE(SUM(earned_points), 0)::INT AS points_30d,
+    COUNT(DISTINCT member_id)::INT AS members_30d
+FROM guild_activity_grant_log
+WHERE
+    guild_id = @guild_id
+    AND grant_type = @grant_type
+    AND hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '29 days';
+
+-- name: GetMemberActivitySummary :one
+-- Returns the points granted to the member in the guild, and on how many days they were granted
+-- any, today (UTC) and over the last 7 and 30 days, today included.
+SELECT
+    COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC')), 0)::INT AS points_1d,
+    COUNT(DISTINCT date_trunc('day', hour_start, 'UTC')) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC'))::INT AS days_1d,
+    COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '6 days'), 0)::INT AS points_7d,
+    COUNT(DISTINCT date_trunc('day', hour_start, 'UTC')) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '6 days')::INT AS days_7d,
+    COALESCE(SUM(earned_points), 0)::INT AS points_30d,
+    COUNT(DISTINCT date_trunc('day', hour_start, 'UTC'))::INT AS days_30d
+FROM guild_activity_grant_log
+WHERE
+    guild_id = @guild_id
+    AND grant_type = @grant_type
+    AND member_id = @member_id
+    AND hour_start >= date_trunc('day', now(), 'UTC') - INTERVAL '29 days';
+
+-- name: GetTopActivityMembers :many
+-- Returns the members granted the most points in the guild over the last @days days (UTC), today
+-- included, most first.
+SELECT
+    member_id,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = @guild_id
+    AND grant_type = @grant_type
+    AND hour_start >= date_trunc('day', now(), 'UTC') - (sqlc.arg(days)::INT - 1) * INTERVAL '1 day'
+GROUP BY member_id
+ORDER BY points DESC, member_id
+LIMIT @max_members::INT;
+
 -- name: RefreshActivityLeaderboards :exec
 -- Rebuilds the daily, weekly, monthly and yearly leaderboards from the activity grant log.
 -- CONCURRENTLY lets the leaderboards be read while they're being rebuilt.

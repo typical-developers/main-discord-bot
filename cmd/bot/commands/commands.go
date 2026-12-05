@@ -40,6 +40,7 @@ func GlobalCommands(cfg *config.Config, db *database.Database) []Command {
 		newServerProfileCommand(profileCards),
 		newUserProfileMenuCommand(profileCards),
 		newServerLeaderboardCommand(db),
+		newActivityChartCommand(db),
 		newMigrateMemberProfileCommand(cfg, db),
 		newClaimRolesCommand(db),
 
