@@ -156,3 +156,51 @@ func (l *leaderboards) TopActivityMembers(ctx context.Context, guildID snowflake
 
 	return members, nil
 }
+
+// HourlyPoints returns the activity points granted in a guild in each hour of the day (UTC, index
+// 0 is midnight to 1am) over the last days days, today included. When memberID isn't nil, only the
+// points granted to that member are counted.
+//
+// Like DailyPoints, only this guild is counted, from the activity grant log.
+func (l *leaderboards) HourlyPoints(ctx context.Context, guildID snowflake.ID, memberID *snowflake.ID, activityType ActivityType, days int) ([24]int32, error) {
+	var hours [24]int32
+	if !activityType.Valid() {
+		return hours, ErrInvalidActivityType
+	}
+	days = max(1, min(days, MaxDailyPointsDays))
+
+	add := func(hour, points int32) {
+		if hour >= 0 && hour < 24 {
+			hours[hour] = points
+		}
+	}
+
+	if memberID != nil {
+		rows, err := l.db.queries.GetMemberHourlyActivityPoints(ctx, l.db.dbtx, gen.GetMemberHourlyActivityPointsParams{
+			GuildID:   guildID,
+			GrantType: string(activityType),
+			Days:      int32(days),
+			MemberID:  *memberID,
+		})
+		if err != nil {
+			return hours, err
+		}
+		for _, row := range rows {
+			add(row.Hour, row.Points)
+		}
+		return hours, nil
+	}
+
+	rows, err := l.db.queries.GetHourlyActivityPoints(ctx, l.db.dbtx, gen.GetHourlyActivityPointsParams{
+		GuildID:   guildID,
+		GrantType: string(activityType),
+		Days:      int32(days),
+	})
+	if err != nil {
+		return hours, err
+	}
+	for _, row := range rows {
+		add(row.Hour, row.Points)
+	}
+	return hours, nil
+}

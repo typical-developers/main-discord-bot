@@ -1,6 +1,7 @@
 package render
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"time"
@@ -9,8 +10,8 @@ import (
 )
 
 // ActivityChartCard is a line graph of the activity points granted per day, in the leaderboard
-// card's style: the same header, footer and rows, with stat tiles above the graph and, for a
-// server, its top members under it.
+// card's style: the same header, footer and rows, with stat tiles above the graph, the peak hours
+// under it and, for a server, its top members under those.
 type ActivityChartCard struct {
 	// Icon is the server icon or the member's avatar; a placeholder is drawn when nil.
 	Icon  image.Image
@@ -25,6 +26,11 @@ type ActivityChartCard struct {
 	// Days are the days charted, oldest first. The last day is today, which is still going, so
 	// the line to it is dashed and its point is hollow.
 	Days []ChartDay
+
+	// Hours are the points granted in each hour of the day (UTC, index 0 is midnight to 1am) over
+	// the same days, drawn under the graph with the busiest hour picked out. They're left out
+	// when there are no points.
+	Hours [24]int
 
 	// TopMembers are listed under the graph in the leaderboard's row style, under a "Top Members"
 	// heading. They're left out when empty.
@@ -69,6 +75,14 @@ const (
 	chartTopPad    = 10 // room above the plot for the top gridline's value
 	chartLineInset = 8  // keeps the first and last points off the plot's edges
 
+	hoursPanelHeight = 186
+	hoursHeaderH     = 20
+	hoursHeaderGap   = 16
+	hoursLabelGap    = 10
+	hoursBarFill     = 0.6
+	hoursBarRadius   = 4
+	hoursLabelEvery  = 3 // hours between labels
+
 	chartLineWidth = 3
 	chartDotRadius = 3.5
 	// points are only marked when they're at least this far apart.
@@ -82,6 +96,7 @@ var (
 	chartTileValueStyle  = textStyle{displayBlack, 28}
 	chartTileUnitStyle   = textStyle{displaySemiBold, 18}
 	chartTileDetailStyle = textStyle{displaySemiBold, 14}
+	hoursPeakStyle       = textStyle{displayBlack, 16}
 )
 
 // margin gives the chart the leaderboard's extra unit of padding on the left and right.
@@ -97,6 +112,9 @@ func (c ActivityChartCard) Layout(f *Fonts) (float64, float64, func(ctx *canvas.
 		h += chartTileHeight + chartSectionGap
 	}
 	h += chartPanelHeight
+	if c.hasHours() {
+		h += chartSectionGap + hoursPanelHeight
+	}
 	tableH := 0.0
 	if n := float64(len(c.TopMembers)); n > 0 {
 		tableH = tableHeaderHeight + tableGap + n*rowHeight + (n-1)*rowGap
@@ -135,6 +153,12 @@ func (c ActivityChartCard) Layout(f *Fonts) (float64, float64, func(ctx *canvas.
 
 		c.drawChart(ctx, f, Rect{inner.X, y, inner.W, chartPanelHeight})
 		y += chartPanelHeight
+
+		if c.hasHours() {
+			y += chartSectionGap
+			c.drawHours(ctx, f, Rect{inner.X, y, inner.W, hoursPanelHeight})
+			y += hoursPanelHeight
+		}
 
 		if len(c.TopMembers) > 0 {
 			y += leaderboardGap
@@ -302,6 +326,74 @@ func (c ActivityChartCard) drawChart(ctx *canvas.Context, f *Fonts, r Rect) {
 	}
 
 	c.drawDateLabels(ctx, f, xs, plot)
+}
+
+func (c ActivityChartCard) hasHours() bool {
+	for _, points := range c.Hours {
+		if points > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// drawHours draws the peak hours panel: "Peak Hours (UTC)" with the busiest hour on the right,
+// over a bar for each hour of the day on a faint column. The busiest hour's bar is the accent's
+// gradient and the rest are a softer flat colour, so the peak stands out.
+func (c ActivityChartCard) drawHours(ctx *canvas.Context, f *Fonts, r Rect) {
+	fillRoundRect(ctx, r, chartPanelRadius, solid(rowHighlight))
+	in := r.Inset(chartPanelPad)
+
+	peak := 0
+	for hour, points := range c.Hours {
+		if points > c.Hours[peak] {
+			peak = hour
+		}
+	}
+
+	headerBase := f.centredBaseline(in.Y, hoursHeaderH, chartTileLabelStyle)
+	f.text(ctx, "Peak Hours (UTC)", in.X, headerBase, chartTileLabelStyle, alpha(white, 0.5), alignLeft)
+	busiest := fmt.Sprintf("%02d:00 – %02d:00", peak, (peak+1)%24)
+	f.text(ctx, busiest, in.Right(), f.centredBaseline(in.Y, hoursHeaderH, hoursPeakStyle), hoursPeakStyle, white, alignRight)
+	f.text(ctx, "Busiest ", in.Right()-f.width(busiest, hoursPeakStyle), headerBase, chartTileLabelStyle, alpha(white, 0.5), alignRight)
+
+	plot := Rect{in.X, in.Y + hoursHeaderH + hoursHeaderGap, in.W, 0}
+	plot.H = in.Bottom() - chartLabelH - hoursLabelGap - plot.Y
+
+	slot := plot.W / 24
+	barW := slot * hoursBarFill
+	// the busiest hour gets the accent's gradient; the rest are its first colour, toned down.
+	stops := chatAccent.stops
+	peakPaint := vgrad(
+		gradientStop{0, toRGBA(stops[len(stops)-1])},
+		gradientStop{1, toRGBA(stops[0])},
+	)
+	restPaint := solid(alpha(stops[0], 0.45))
+
+	ctx.SetStrokeColor(transparent)
+	for hour, points := range c.Hours {
+		column := Rect{plot.X + slot*float64(hour) + (slot-barW)/2, plot.Y, barW, plot.H}
+		fillRoundRect(ctx, column, hoursBarRadius, solid(alpha(white, 0.04)))
+
+		if points <= 0 {
+			continue
+		}
+		h := math.Max(barW, plot.H*float64(points)/float64(c.Hours[peak]))
+		bar := Rect{column.X, plot.Bottom() - h, barW, h}
+
+		if hour == peak {
+			setFill(ctx, peakPaint, plot)
+		} else {
+			setFill(ctx, restPaint, plot)
+		}
+		ctx.DrawPath(0, 0, roundRect(bar, hoursBarRadius))
+	}
+
+	base := f.centredBaseline(plot.Bottom()+hoursLabelGap, chartLabelH, chartAxisStyle)
+	for hour := 0; hour < 24; hour += hoursLabelEvery {
+		x := plot.X + slot*(float64(hour)+0.5)
+		f.text(ctx, fmt.Sprintf("%02d", hour), x, base, chartAxisStyle, alpha(white, 0.5), alignCenter)
+	}
 }
 
 // smoothLine returns a smooth line through the points from index from to index to. It's a

@@ -222,6 +222,35 @@ GROUP BY member_id
 ORDER BY points DESC, member_id
 LIMIT @max_members::INT;
 
+-- name: GetHourlyActivityPoints :many
+-- Returns the points granted in the guild in each hour of the day (UTC) over the last @days days,
+-- today included. Hours without any points are left out.
+SELECT
+    EXTRACT(HOUR FROM hour_start AT TIME ZONE 'UTC')::INT AS hour,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = @guild_id
+    AND grant_type = @grant_type
+    AND hour_start >= date_trunc('day', now(), 'UTC') - (sqlc.arg(days)::INT - 1) * INTERVAL '1 day'
+GROUP BY hour
+ORDER BY hour;
+
+-- name: GetMemberHourlyActivityPoints :many
+-- Returns the points granted to the member in the guild in each hour of the day (UTC) over the
+-- last @days days, today included. Hours without any points are left out.
+SELECT
+    EXTRACT(HOUR FROM hour_start AT TIME ZONE 'UTC')::INT AS hour,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = @guild_id
+    AND grant_type = @grant_type
+    AND hour_start >= date_trunc('day', now(), 'UTC') - (sqlc.arg(days)::INT - 1) * INTERVAL '1 day'
+    AND member_id = @member_id
+GROUP BY hour
+ORDER BY hour;
+
 -- name: RefreshActivityLeaderboards :exec
 -- Rebuilds the daily, weekly, monthly and yearly leaderboards from the activity grant log.
 -- CONCURRENTLY lets the leaderboards be read while they're being rebuilt.

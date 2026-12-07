@@ -384,6 +384,52 @@ func (q *Queries) GetDailyActivityPoints(ctx context.Context, db DBTX, arg GetDa
 	return items, nil
 }
 
+const getHourlyActivityPoints = `-- name: GetHourlyActivityPoints :many
+SELECT
+    EXTRACT(HOUR FROM hour_start AT TIME ZONE 'UTC')::INT AS hour,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = $1
+    AND grant_type = $2
+    AND hour_start >= date_trunc('day', now(), 'UTC') - ($3::INT - 1) * INTERVAL '1 day'
+GROUP BY hour
+ORDER BY hour
+`
+
+type GetHourlyActivityPointsParams struct {
+	GuildID   snowflake.ID
+	GrantType string
+	Days      int32
+}
+
+type GetHourlyActivityPointsRow struct {
+	Hour   int32
+	Points int32
+}
+
+// Returns the points granted in the guild in each hour of the day (UTC) over the last @days days,
+// today included. Hours without any points are left out.
+func (q *Queries) GetHourlyActivityPoints(ctx context.Context, db DBTX, arg GetHourlyActivityPointsParams) ([]GetHourlyActivityPointsRow, error) {
+	rows, err := db.Query(ctx, getHourlyActivityPoints, arg.GuildID, arg.GrantType, arg.Days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetHourlyActivityPointsRow
+	for rows.Next() {
+		var i GetHourlyActivityPointsRow
+		if err := rows.Scan(&i.Hour, &i.Points); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getMemberActivitySummary = `-- name: GetMemberActivitySummary :one
 SELECT
     COALESCE(SUM(earned_points) FILTER (WHERE hour_start >= date_trunc('day', now(), 'UTC')), 0)::INT AS points_1d,
@@ -475,6 +521,59 @@ func (q *Queries) GetMemberDailyActivityPoints(ctx context.Context, db DBTX, arg
 	for rows.Next() {
 		var i GetMemberDailyActivityPointsRow
 		if err := rows.Scan(&i.Day, &i.Points); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMemberHourlyActivityPoints = `-- name: GetMemberHourlyActivityPoints :many
+SELECT
+    EXTRACT(HOUR FROM hour_start AT TIME ZONE 'UTC')::INT AS hour,
+    SUM(earned_points)::INT AS points
+FROM guild_activity_grant_log
+WHERE
+    guild_id = $1
+    AND grant_type = $2
+    AND hour_start >= date_trunc('day', now(), 'UTC') - ($3::INT - 1) * INTERVAL '1 day'
+    AND member_id = $4
+GROUP BY hour
+ORDER BY hour
+`
+
+type GetMemberHourlyActivityPointsParams struct {
+	GuildID   snowflake.ID
+	GrantType string
+	Days      int32
+	MemberID  snowflake.ID
+}
+
+type GetMemberHourlyActivityPointsRow struct {
+	Hour   int32
+	Points int32
+}
+
+// Returns the points granted to the member in the guild in each hour of the day (UTC) over the
+// last @days days, today included. Hours without any points are left out.
+func (q *Queries) GetMemberHourlyActivityPoints(ctx context.Context, db DBTX, arg GetMemberHourlyActivityPointsParams) ([]GetMemberHourlyActivityPointsRow, error) {
+	rows, err := db.Query(ctx, getMemberHourlyActivityPoints,
+		arg.GuildID,
+		arg.GrantType,
+		arg.Days,
+		arg.MemberID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMemberHourlyActivityPointsRow
+	for rows.Next() {
+		var i GetMemberHourlyActivityPointsRow
+		if err := rows.Scan(&i.Hour, &i.Points); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -22,8 +22,8 @@ import (
 
 // activityChartCommand draws line graphs of the chat activity points granted per day, in the
 // server or to one member, in the leaderboard card's style. Above the graph are the points granted
-// today and over the last 7 and 30 days, and under a server's graph are its top members over the
-// graph's range.
+// today and over the last 7 and 30 days. Under it are the peak hours over the graph's range and,
+// for a server, its top members over that range (hidden for now).
 type activityChartCommand struct {
 	db     *database.Database
 	images *render.ImageCache
@@ -181,6 +181,11 @@ func (c *activityChartCommand) render(ctx context.Context, client *bot.Client, g
 		return discord.MessageUpdate{}, err
 	}
 
+	hours, err := c.db.Leaderboards.HourlyPoints(ctx, guildID, memberID, database.ActivityTypeChat, days)
+	if err != nil {
+		return discord.MessageUpdate{}, err
+	}
+
 	var top []database.TopActivityMember
 	if memberID == nil && activityChartTopMembers > 0 {
 		top, err = c.db.Leaderboards.TopActivityMembers(ctx, guildID, database.ActivityTypeChat, days, activityChartTopMembers)
@@ -197,6 +202,9 @@ func (c *activityChartCommand) render(ctx context.Context, client *bot.Client, g
 	}
 	for i, p := range points {
 		card.Days[i] = render.ChartDay{Date: p.Day, Points: int(p.Points)}
+	}
+	for hour, p := range hours {
+		card.Hours[hour] = int(p)
 	}
 	if days == 1 {
 		card.Subtitle = "Chat Activity • Today"
