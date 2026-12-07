@@ -84,6 +84,64 @@ func (b *GetMemberProfileForUpdateBatchResults) Close() error {
 	return b.br.Close()
 }
 
+const logProfileMigration = `-- name: LogProfileMigration :batchexec
+INSERT INTO guild_profile_migration_log (
+    guild_id, from_member_id, to_member_id, migrated_by
+) VALUES (
+    $1, $2, $3, $4
+)
+`
+
+type LogProfileMigrationBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type LogProfileMigrationParams struct {
+	GuildID      snowflake.ID
+	FromMemberID snowflake.ID
+	ToMemberID   snowflake.ID
+	MigratedBy   snowflake.ID
+}
+
+// Records that a member's profile was moved to another member in the guild, and by who.
+func (q *Queries) LogProfileMigration(ctx context.Context, db DBTX, arg []LogProfileMigrationParams) *LogProfileMigrationBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.GuildID,
+			a.FromMemberID,
+			a.ToMemberID,
+			a.MigratedBy,
+		}
+		batch.Queue(logProfileMigration, vals...)
+	}
+	br := db.SendBatch(ctx, batch)
+	return &LogProfileMigrationBatchResults{br, len(arg), false}
+}
+
+func (b *LogProfileMigrationBatchResults) Exec(f func(int, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		if b.closed {
+			if f != nil {
+				f(t, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		_, err := b.br.Exec()
+		if f != nil {
+			f(t, err)
+		}
+	}
+}
+
+func (b *LogProfileMigrationBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
 const migrateMemberProfile = `-- name: MigrateMemberProfile :batchone
 INSERT INTO guild_profiles (
     guild_id, member_id,

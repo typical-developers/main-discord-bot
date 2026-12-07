@@ -232,7 +232,7 @@ func (c *migrateMemberProfileCommand) confirm(e *handler.ModalEvent) error {
 		return err
 	}
 
-	migrations, err := c.db.Members.MigrateProfiles(e.Ctx, guildIDs, fromID, toID)
+	migrations, err := c.db.Members.MigrateProfiles(e.Ctx, guildIDs, fromID, toID, e.User().ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, database.ErrMemberProfileNotFound):

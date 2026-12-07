@@ -250,3 +250,11 @@ SET
 WHERE
     guild_id = @guild_id
     AND member_id = @member_id;
+
+-- name: LogProfileMigration :batchexec
+-- Records that a member's profile was moved to another member in the guild, and by who.
+INSERT INTO guild_profile_migration_log (
+    guild_id, from_member_id, to_member_id, migrated_by
+) VALUES (
+    @guild_id, @from_member_id, @to_member_id, @migrated_by
+);

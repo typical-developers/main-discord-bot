@@ -222,9 +222,12 @@ type GuildProfileMigration struct {
 // The old profiles are locked for the whole transaction, so points granted to them while the
 // migration runs are either moved with them or wait until they have been reset.
 //
-// Each step is sent as a single batch for every guild, so a migration takes the same three round
+// Each guild's migration is recorded in the profile migration log, with migratedBy as the user
+// who ran it, in the same transaction, so a migration is logged exactly when it happens.
+//
+// Each step is sent as a single batch for every guild, so a migration takes the same four round
 // trips however many guilds it covers.
-func (m *members) MigrateProfiles(ctx context.Context, guildIDs []snowflake.ID, fromMemberID, toMemberID snowflake.ID) ([]GuildProfileMigration, error) {
+func (m *members) MigrateProfiles(ctx context.Context, guildIDs []snowflake.ID, fromMemberID, toMemberID, migratedBy snowflake.ID) ([]GuildProfileMigration, error) {
 	if fromMemberID == toMemberID {
 		return nil, ErrMemberProfileMigrateSelf
 	}
@@ -303,6 +306,23 @@ func (m *members) MigrateProfiles(ctx context.Context, guildIDs []snowflake.ID, 
 		}
 
 		txDb.queries.ResetMemberProfile(ctx, txDb.dbtx, reset).Exec(func(_ int, err error) {
+			keepErr(err)
+		})
+		if batchErr != nil {
+			return batchErr
+		}
+
+		logs := make([]gen.LogProfileMigrationParams, len(migrations))
+		for i, migration := range migrations {
+			logs[i] = gen.LogProfileMigrationParams{
+				GuildID:      migration.GuildID,
+				FromMemberID: fromMemberID,
+				ToMemberID:   toMemberID,
+				MigratedBy:   migratedBy,
+			}
+		}
+
+		txDb.queries.LogProfileMigration(ctx, txDb.dbtx, logs).Exec(func(_ int, err error) {
 			keepErr(err)
 		})
 		return batchErr

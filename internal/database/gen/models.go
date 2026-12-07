@@ -118,6 +118,15 @@ type GuildProfile struct {
 	LastVoiceActivityGrant int32
 }
 
+type GuildProfileMigrationLog struct {
+	ID           int64
+	GuildID      snowflake.ID
+	FromMemberID snowflake.ID
+	ToMemberID   snowflake.ID
+	MigratedBy   snowflake.ID
+	MigratedAt   pgtype.Timestamptz
+}
+
 type GuildRoleGrant struct {
 	GuildID      snowflake.ID
 	RoleID       snowflake.ID
