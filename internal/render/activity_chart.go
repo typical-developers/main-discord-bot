@@ -16,6 +16,9 @@ type ActivityChartCard struct {
 	// Icon is the server icon or the member's avatar; a placeholder is drawn when nil.
 	Icon  image.Image
 	Title string
+	// Banner is the server's banner, drawn across the top of the card like on the leaderboard.
+	// Nothing is drawn when nil.
+	Banner image.Image
 	// Subtitle describes what's charted, e.g. "Chat Activity • Last 14 Days".
 	Subtitle string
 
@@ -124,7 +127,9 @@ func (c ActivityChartCard) Layout(f *Fonts) (float64, float64, func(ctx *canvas.
 
 	return w, h, func(ctx *canvas.Context) {
 		card := Rect{0, 0, w, h}
-		drawImage(ctx, cardBackground(w, h, leaderboardRadius, 0.5), card)
+		// the stat tiles start higher than the leaderboard's rows, so the banner is gone by them.
+		bg, backdrop := bannerBackground(w, h, c.Banner, leaderboardPadding+serverIconSize+leaderboardGap)
+		drawImage(ctx, bg, card)
 		strokeRoundRect(ctx, card, leaderboardRadius, 1, cardBorder)
 
 		inner := card.Inset(leaderboardPadding)
@@ -143,6 +148,7 @@ func (c ActivityChartCard) Layout(f *Fonts) (float64, float64, func(ctx *canvas.
 				path:      chatIcon,
 				pathPaint: chatAccent.paint(),
 			},
+			backdrop: backdrop,
 		}.draw(ctx, f, Rect{inner.X, inner.Y, inner.W, serverIconSize})
 
 		y := inner.Y + serverIconSize + leaderboardGap

@@ -251,6 +251,14 @@ func (c *activityChartCommand) draw(ctx context.Context, client *bot.Client, gui
 	if iconURL != "" {
 		wg.Go(func() { card.Icon = c.images.Fetch(ctx, iconURL) })
 	}
+	// a server's chart has the server's banner across the top, like the leaderboard.
+	if memberID == nil {
+		if guild, ok := client.Caches.Guild(guildID); ok {
+			if banner := guild.BannerURL(guildBannerOpts...); banner != nil {
+				wg.Go(func() { card.Banner = c.images.Fetch(ctx, *banner) })
+			}
+		}
+	}
 
 	card.TopMembers = make([]render.LeaderboardRow, len(top))
 	for i, m := range top {

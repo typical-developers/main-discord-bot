@@ -129,6 +129,64 @@ func greyOut(img *image.RGBA, opacity float64) *image.RGBA {
 	return img
 }
 
+// blur approximates a gaussian blur of the given radius in pixels with three box blurs. The
+// result has the same bounds as img; pixels past its edges repeat the nearest edge pixel.
+func blur(img *image.RGBA, radius int) *image.RGBA {
+	b := img.Bounds()
+	src := image.NewRGBA(b)
+	draw.Draw(src, b, img, b.Min, draw.Src)
+	if radius < 1 || b.Empty() {
+		return src
+	}
+
+	// each pass is a box a third of the radius wide, so three add up to about the radius.
+	r := max(1, radius/3)
+	tmp := image.NewRGBA(b)
+	for range 3 {
+		boxBlur(tmp, src, r, true)
+		boxBlur(src, tmp, r, false)
+	}
+	return src
+}
+
+// boxBlur averages each pixel of src with the r pixels either side of it, along rows when
+// horizontal or columns otherwise, into dst.
+func boxBlur(dst, src *image.RGBA, r int, horizontal bool) {
+	b := src.Bounds()
+	lines, length := b.Dy(), b.Dx()
+	if !horizontal {
+		lines, length = b.Dx(), b.Dy()
+	}
+	at := func(img *image.RGBA, line, i int) int {
+		i = max(0, min(length-1, i))
+		if horizontal {
+			return img.PixOffset(b.Min.X+i, b.Min.Y+line)
+		}
+		return img.PixOffset(b.Min.X+line, b.Min.Y+i)
+	}
+
+	n := 2*r + 1
+	for line := range lines {
+		var sum [4]int
+		for i := -r; i <= r; i++ {
+			p := at(src, line, i)
+			for c := range 4 {
+				sum[c] += int(src.Pix[p+c])
+			}
+		}
+		for i := range length {
+			o := at(dst, line, i)
+			for c := range 4 {
+				dst.Pix[o+c] = uint8((sum[c] + n/2) / n)
+			}
+			in, out := at(src, line, i+r+1), at(src, line, i-r)
+			for c := range 4 {
+				sum[c] += int(src.Pix[in+c]) - int(src.Pix[out+c])
+			}
+		}
+	}
+}
+
 // fillVertical paints dst with a top-to-bottom gradient over what's already there.
 func fillVertical(dst *image.RGBA, stops []gradientStop) {
 	b := dst.Bounds()

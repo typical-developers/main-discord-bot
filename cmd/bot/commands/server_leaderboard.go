@@ -31,6 +31,10 @@ type serverLeaderboardCommand struct {
 // guildIconOpts asks Discord for the server icon as a PNG big enough for the leaderboard at 2x.
 var guildIconOpts = []discord.CDNOpt{discord.WithSize(256), discord.WithFormat(discord.FileFormatPNG)}
 
+// guildBannerOpts asks Discord for the server banner as a PNG. It's faded out, so it doesn't need
+// to be as sharp as the card.
+var guildBannerOpts = []discord.CDNOpt{discord.WithSize(1024), discord.WithFormat(discord.FileFormatPNG)}
+
 func newServerLeaderboardCommand(db *database.Database) *serverLeaderboardCommand {
 	return &serverLeaderboardCommand{
 		db: db,
@@ -279,6 +283,8 @@ func inactiveSince(now time.Time) time.Time {
 type leaderboardCard struct {
 	GuildName string
 	GuildIcon string
+	// empty when the server has no banner.
+	GuildBanner string
 
 	ActivityType database.ActivityType
 	Period       database.TimePeriod
@@ -325,6 +331,9 @@ func (c *serverLeaderboardCommand) load(ctx context.Context, client *bot.Client,
 		card.GuildName = guild.Name
 		if icon := guild.IconURL(guildIconOpts...); icon != nil {
 			card.GuildIcon = *icon
+		}
+		if banner := guild.BannerURL(guildBannerOpts...); banner != nil {
+			card.GuildBanner = *banner
 		}
 	}
 
@@ -432,10 +441,11 @@ func (c *serverLeaderboardCommand) draw(ctx context.Context, card leaderboardCar
 		UpdatedAt:    card.Page.UpdatedAt.Format("01/02/2006 15:04 UTC"),
 	}
 
-	// the server icon, any emoji or fallback fonts the names need, and every member's avatar are
+	// the server icon and banner, any emoji or fallback fonts the names need, and every member's avatar are
 	// fetched together.
 	var wg sync.WaitGroup
 	wg.Go(func() { r.GuildIcon = c.images.Fetch(ctx, card.GuildIcon) })
+	wg.Go(func() { r.GuildBanner = c.images.Fetch(ctx, card.GuildBanner) })
 
 	// on the all time leaderboard, members who haven't been active in the last year are faded out.
 	// Members who have never been granted points have no last activity, so they're faded too.

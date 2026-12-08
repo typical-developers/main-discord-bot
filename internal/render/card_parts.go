@@ -2,6 +2,7 @@ package render
 
 import (
 	"image"
+	"image/draw"
 	"math"
 
 	"github.com/tdewolff/canvas"
@@ -17,7 +18,15 @@ type cardHeader struct {
 	subtitle string
 	// pill is left out when nil.
 	pill *headerPill
+	// backdrop is set when the header is drawn over a banner: the card's background with the
+	// banner drawn in, at bgScale from the card's top-left. The pill is frosted glass then, blurring
+	// the banner behind it, so it takes on the banner's colours instead of sitting on it as a
+	// solid block.
+	backdrop *image.RGBA
 }
+
+// pillBlur is how much the pill blurs the banner behind it, in drawing units.
+const pillBlur = 8
 
 // headerPill is the pill on the right of a card header, e.g. how long is left until a
 // leaderboard resets.
@@ -48,8 +57,13 @@ func (h cardHeader) draw(ctx *canvas.Context, f *Fonts, r Rect) {
 		pill.X = r.Right() - pill.W
 		infoRight = pill.X - headerGap
 
-		fillRoundRect(ctx, pill, pill.H/2, solid(resetFill))
-		strokeRoundRect(ctx, pill, pill.H/2, 1, solid(resetBorder))
+		fill, border := paint(solid(resetFill)), paint(solid(resetBorder))
+		if h.backdrop != nil {
+			drawImage(ctx, frosted(h.backdrop, pill, pill.H/2), pill)
+			fill, border = solid(alpha(resetFill, 0.55)), solid(alpha(white, 0.12))
+		}
+		fillRoundRect(ctx, pill, pill.H/2, fill)
+		strokeRoundRect(ctx, pill, pill.H/2, 1, border)
 		iconRect := Rect{pill.X + resetPillPadX, pill.Y + 12, 20, 20}
 		switch {
 		case p.image != nil:
@@ -86,6 +100,23 @@ func (h cardHeader) draw(ctx *canvas.Context, f *Fonts, r Rect) {
 	}
 	subtitle := f.truncate(h.subtitle, periodStyle, maxW-25)
 	f.text(ctx, subtitle, infoX+25, subtitleBase+shift, periodStyle, alpha(white, 0.5), alignLeft)
+}
+
+// frosted returns the part of backdrop behind r, blurred and rounded to radius. The blur reaches
+// past r's edges, so the edges blur into what's around them instead of fading out.
+func frosted(backdrop *image.RGBA, r Rect, radius float64) *image.RGBA {
+	blurPx := int(pillBlur * bgScale)
+	area := image.Rect(
+		int(r.X*bgScale), int(r.Y*bgScale),
+		int(math.Ceil(r.Right()*bgScale)), int(math.Ceil(r.Bottom()*bgScale)),
+	)
+
+	src := backdrop.SubImage(area.Inset(-blurPx * 2).Intersect(backdrop.Bounds())).(*image.RGBA)
+	blurred := blur(src, blurPx)
+
+	out := image.NewRGBA(image.Rect(0, 0, area.Dx(), area.Dy()))
+	draw.Draw(out, out.Bounds(), blurred, area.Min, draw.Src)
+	return roundCorners(out, radius*bgScale)
 }
 
 // drawCardFooter draws a card's footer: the left items separated by dots, e.g. "Page 1 • Showing
