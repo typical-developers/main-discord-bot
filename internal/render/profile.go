@@ -8,7 +8,7 @@ import (
 	"github.com/tdewolff/canvas"
 )
 
-// ProfileCard is a member's activity profile card, built from Figma "Frame 327".
+// ProfileCard is a member's activity profile card, built from Figma "card_default".
 //
 // The frame has a chat and a voice activity panel and role. Voice activity isn't tracked yet,
 // so only the chat ones are drawn, and the chat panel stretches across the card's full width.
@@ -47,6 +47,7 @@ type ActivityStats struct {
 	DailyRank   int
 	WeeklyRank  int
 	MonthlyRank int
+	YearlyRank  int
 
 	// Progress towards the next activity role, or nil when there isn't one (shown as MAX).
 	Progress *Progress
@@ -58,10 +59,11 @@ type Progress struct {
 	Required int
 }
 
-// Frame 327's geometry, in Figma pixels.
+// card_default's geometry, in Figma pixels.
 const (
 	profileWidth  = 893
 	profileHeight = 351
+	profileRadius = 35
 
 	headerTop      = 30
 	profileHeaderH = 103.67
@@ -76,8 +78,17 @@ const (
 	panelTop    = 158.67
 	panelWidth  = profileWidth - 2*panelX // 404 in the frame, beside the voice panel
 	panelHeight = 162.33
-	panelRadius = 15
+	panelRadius = 20
 	panelPad    = 20
+
+	panelIconRadius = 15
+	chipRadius      = 10
+)
+
+var (
+	// the activity panels, and the icon square and rank chips on them.
+	panelFill = hex("#17181e")
+	chipFill  = hex("#2a2b32")
 )
 
 var (
@@ -99,12 +110,8 @@ func (p ProfileCard) Layout(f *Fonts) (float64, float64, func(ctx *canvas.Contex
 		loadImages()
 
 		card := Rect{0, 0, profileWidth, profileHeight}
-		if images.profile != nil {
-			drawImage(ctx, images.profile, card)
-		} else {
-			drawImage(ctx, cardBackground(profileWidth, profileHeight, 30, 0.25), card)
-			strokeRoundRect(ctx, card, 30, 1, cardBorder)
-		}
+		drawImage(ctx, cardBackground(profileWidth, profileHeight, profileRadius, 0.25), card)
+		strokeRoundRect(ctx, card, profileRadius, 1, cardBorder)
 
 		p.drawHeader(ctx, f)
 		drawActivityPanel(ctx, f, Rect{panelX, panelTop, panelWidth, panelHeight}, activityPanel{
@@ -210,20 +217,16 @@ type activityPanel struct {
 }
 
 func drawActivityPanel(ctx *canvas.Context, f *Fonts, r Rect, p activityPanel) {
-	// black, with the activity's accent over it at 10% and a 25% accent border.
-	fillRoundRect(ctx, r, panelRadius, solid(color.Black))
-	fillRoundRect(ctx, r, panelRadius, p.accent.tint(0.10))
-	strokeRoundRect(ctx, r, panelRadius, 1, p.accent.tint(0.25))
+	// a flat panel; the activity's accent is only on the progress bar.
+	fillRoundRect(ctx, r, panelRadius, solid(panelFill))
 
 	in := r.Inset(panelPad)
 	s := p.stats
 
 	// row 1: icon, title and points on the left; all time rank on the right.
-	circle := Rect{in.X, in.Y + 0.5, 50, 50}
-	fillRoundRect(ctx, circle, 25, solid(color.Black))
-	fillRoundRect(ctx, circle, 25, p.accent.tint(0.20))
-	strokeRoundRect(ctx, circle, 25, 1, p.accent.tint(0.25))
-	drawIcon(ctx, p.icon, iconViewBox, Rect{circle.X + 12.5, circle.Y + 12.83, 25, 25}, solid(white))
+	square := Rect{in.X, in.Y + 0.5, 50, 50}
+	fillRoundRect(ctx, square, panelIconRadius, solid(chipFill))
+	drawIcon(ctx, p.icon, iconViewBox, Rect{square.X + 12.5, square.Y + 12.83, 25, 25}, solid(white))
 
 	rank := compactRankText(s.AllTimeRank)
 	f.paintText(ctx, rank, in.Right(), f.baseline(in.Y, 34, rankStyle), rankStyle, rankPaint(s.AllTimeRank), alignRight)
@@ -232,7 +235,7 @@ func drawActivityPanel(ctx *canvas.Context, f *Fonts, r Rect, p activityPanel) {
 	// the title and points, centred from the title's capitals to the points' baseline on the icon.
 	titleBase := f.baseline(in.Y+3.5, 22, titleStyle)
 	pointsBase := f.baseline(in.Y+27.5, 19, pointsStyle)
-	shift := snap(circle.Y + circle.H/2 - (capTop(titleBase, titleStyle)+pointsBase)/2)
+	shift := snap(square.Y + square.H/2 - (capTop(titleBase, titleStyle)+pointsBase)/2)
 
 	textX := in.X + 60
 	textW := in.Right() - textX - math.Max(f.width(rank, rankStyle), f.width("All Time", allTimeStyle)) - 10
@@ -244,18 +247,20 @@ func drawActivityPanel(ctx *canvas.Context, f *Fonts, r Rect, p activityPanel) {
 	}
 	f.text(ctx, f.truncate(points, pointsStyle, textW), textX, pointsBase+shift, pointsStyle, white, alignLeft)
 
-	// row 2: day, week and month chips.
+	// row 2: day, week, month and year chips.
 	x := in.X
-	x += drawRankChip(ctx, f, p.accent, x, in.Y+61, "Day", s.DailyRank) + 10
-	x += drawRankChip(ctx, f, p.accent, x, in.Y+61, "Week", s.WeeklyRank) + 10
-	drawRankChip(ctx, f, p.accent, x, in.Y+61, "Month", s.MonthlyRank)
+	x += drawRankChip(ctx, f, x, in.Y+61, "Day", s.DailyRank) + 10
+	x += drawRankChip(ctx, f, x, in.Y+61, "Week", s.WeeklyRank) + 10
+	x += drawRankChip(ctx, f, x, in.Y+61, "Month", s.MonthlyRank) + 10
+	drawRankChip(ctx, f, x, in.Y+61, "Year", s.YearlyRank)
 
 	// row 3: progress to the next role.
 	drawProgressBar(ctx, f, p.accent, Rect{in.X, in.Y + 100, in.W, 22}, s.Progress)
 }
 
-// drawRankChip draws a "Week #2" chip and returns its width.
-func drawRankChip(ctx *canvas.Context, f *Fonts, accent activityAccent, x, y float64, label string, rank int) float64 {
+// drawRankChip draws a "Week #2" chip and returns its width. The rank is coloured like the all
+// time rank.
+func drawRankChip(ctx *canvas.Context, f *Fonts, x, y float64, label string, rank int) float64 {
 	const (
 		h    = 29
 		padX = 10
@@ -266,17 +271,9 @@ func drawRankChip(ctx *canvas.Context, f *Fonts, accent activityAccent, x, y flo
 	lw, vw := f.width(label, chipLabelStyle), f.width(value, chipValueStyle)
 	r := Rect{x, y, padX + lw + gap + vw + padX, h}
 
-	// black with the accent's first colour at 20%. The border is the same colour, fading from
-	// 50% at the top to 20% at the bottom, so it matches whatever the panel is themed on.
-	from := accent.from()
-	fillRoundRect(ctx, r, h/2, solid(color.Black))
-	fillRoundRect(ctx, r, h/2, solid(alpha(from, 0.2)))
-	strokeRoundRect(ctx, r, h/2, 1, vgrad(
-		gradientStop{0, toRGBA(alpha(from, 0.5))},
-		gradientStop{1, toRGBA(alpha(from, 0.2))},
-	))
+	fillRoundRect(ctx, r, chipRadius, solid(chipFill))
 	f.text(ctx, label, x+padX, f.centredBaseline(y, h, chipLabelStyle), chipLabelStyle, alpha(white, 0.5), alignLeft)
-	f.text(ctx, value, x+padX+lw+gap, f.centredBaseline(y, h, chipValueStyle), chipValueStyle, white, alignLeft)
+	f.paintText(ctx, value, x+padX+lw+gap, f.centredBaseline(y, h, chipValueStyle), chipValueStyle, rankPaint(rank), alignLeft)
 
 	return r.W
 }

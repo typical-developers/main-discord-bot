@@ -241,6 +241,7 @@ type profileCard struct {
 	DailyRank   int32
 	WeeklyRank  int32
 	MonthlyRank int32
+	YearlyRank  int32
 
 	// nil when the member hasn't earned an activity role yet.
 	CurrentRole *profileCardRole
@@ -304,6 +305,7 @@ func (p *profileCards) load(ctx context.Context, client *bot.Client, guildID sno
 		DailyRank:   rankings.DailyLeaderboardRank,
 		WeeklyRank:  rankings.WeeklyLeaderboardRank,
 		MonthlyRank: rankings.MonthlyLeaderboardRank,
+		YearlyRank:  rankings.YearlyLeaderboardRank,
 	}
 
 	if roleInfo.CurrentRoleID != nil {
@@ -390,6 +392,7 @@ func (p *profileCards) draw(ctx context.Context, card profileCard) (*discord.Fil
 			DailyRank:   int(card.DailyRank),
 			WeeklyRank:  int(card.WeeklyRank),
 			MonthlyRank: int(card.MonthlyRank),
+			YearlyRank:  int(card.YearlyRank),
 		},
 	}
 

@@ -27,8 +27,7 @@ var (
 	cardBorder = vgrad(gradientStop{0, hex("#2a2b3b")}, gradientStop{1, hex("#12131e")})
 )
 
-// activityAccent is the gradient an activity panel is themed with: its background, icon circle
-// and progress bar, and (with its first colour) the week and month chips.
+// activityAccent is the gradient an activity panel's progress bar is drawn with.
 type activityAccent struct {
 	stops []color.RGBA
 }
@@ -36,12 +35,7 @@ type activityAccent struct {
 // chatAccent is the chat panel's theme when there's no role to base it on.
 var chatAccent = activityAccent{[]color.RGBA{hex("#5c64ff"), hex("#ff83de")}}
 
-// from is the left-most colour of the gradient.
-func (a activityAccent) from() color.RGBA { return a.stops[0] }
-
 func (a activityAccent) paint() paint { return gradientOf(a.stops, 1) }
-
-func (a activityAccent) tint(o float64) paint { return gradientOf(a.stops, o) }
 
 // roleAccent themes an activity panel on a role's colours: its gradient when it has one,
 // otherwise its solid colour. Roles without a colour use fallback.
@@ -92,7 +86,7 @@ func rankPaint(rank int) paint {
 	case rank <= 50:
 		return vgrad(gradientStop{0, hex("#ffd678")}, gradientStop{1, hex("#ff498b")})
 	default:
-		return vgrad(gradientStop{0, white}, gradientStop{1, hex("#3e7cbf")})
+		return vgrad(gradientStop{0, hex("#d6e2ee")}, gradientStop{1, hex("#5d8fc5")})
 	}
 }
 
@@ -161,7 +155,6 @@ func shade(c color.RGBA, lightness float64) color.RGBA {
 
 var images struct {
 	once     sync.Once
-	profile  image.Image // card_default's background (fill, texture, shading and border) at 2x
 	texture  image.Image // the contour texture at 10% opacity, at 2x
 	calendar image.Image // leaderboard icons, white, at 2x
 	clock    image.Image
@@ -180,7 +173,6 @@ func loadImages() {
 			}
 			return img
 		}
-		images.profile = load("profile-card-background.png")
 		images.texture = load("texture.png")
 		images.calendar = load("icon-calendar.png")
 		images.clock = load("icon-clock.png")
