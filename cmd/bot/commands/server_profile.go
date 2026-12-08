@@ -24,12 +24,14 @@ import (
 // profileCards is shared by /server-profile and the "Get User's Profile" context menu.
 type profileCards struct {
 	db *database.Database
+	// draws the graph view.
+	charts *activityChartCommand
 	// avatars and role icons; each card has at most two.
 	images *render.ImageCache
 }
 
-func newProfileCards(db *database.Database) *profileCards {
-	return &profileCards{db: db, images: render.NewImageCache(100)}
+func newProfileCards(db *database.Database, charts *activityChartCommand) *profileCards {
+	return &profileCards{db: db, charts: charts, images: render.NewImageCache(100)}
 }
 
 // profileImageOpts asks Discord for avatars as PNGs big enough for the profile card at 2x.
@@ -46,7 +48,7 @@ func (p *profileCards) send(e *handler.CommandEvent, memberID snowflake.ID) erro
 		return err
 	}
 
-	update, err := p.render(e.Ctx, e.Client(), *e.GuildID(), member, e.User().ID)
+	update, err := p.renderCard(e.Ctx, e.Client(), *e.GuildID(), member)
 	if err != nil {
 		return err
 	}
@@ -55,30 +57,62 @@ func (p *profileCards) send(e *handler.CommandEvent, memberID snowflake.ID) erro
 	return err
 }
 
-// refresh handles the refresh button under a profile card. Only the member who ran the command
-// can press it (see RequireOriginalInvoker), and it's only shown on their own card.
-func (p *profileCards) refresh(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	if err := e.DeferUpdateMessage(); err != nil {
+// profileView is what a profile message shows: the member's profile card or their activity graph.
+type profileView string
+
+const (
+	profileViewCard  profileView = "card"
+	profileViewGraph profileView = "graph"
+)
+
+// show handles the buttons under a profile, "/card/{member}" and "/graph/{member}". The toggle
+// switches to the other view and the refresh button redraws the view already shown, for whichever
+// member the profile is of. Only the member who ran the command can press them (see
+// RequireOriginalInvoker).
+func (p *profileCards) show(view profileView) func(discord.ButtonInteractionData, *handler.ComponentEvent) error {
+	return func(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+		// refresh buttons sent before the member was in the custom ID were only on the invoker's
+		// own card.
+		memberID := e.User().ID
+		if v, ok := e.Vars["member"]; ok {
+			id, err := snowflake.Parse(v)
+			if err != nil {
+				return fmt.Errorf("invalid profile member %q: %w", v, err)
+			}
+			memberID = id
+		}
+
+		if err := e.DeferUpdateMessage(); err != nil {
+			return err
+		}
+
+		var update discord.MessageUpdate
+		switch view {
+		case profileViewGraph:
+			u, err := p.renderGraph(e.Ctx, e.Client(), *e.GuildID(), memberID)
+			if err != nil {
+				return err
+			}
+			update = u
+		default:
+			member, err := disgox.GetMember(e.Client(), *e.GuildID(), memberID)
+			if err != nil {
+				return disgox.WrapUserError(err, "Unable to fetch the member's details.")
+			}
+			u, err := p.renderCard(e.Ctx, e.Client(), *e.GuildID(), member)
+			if err != nil {
+				return err
+			}
+			update = u
+		}
+
+		_, err := e.UpdateInteractionResponse(update)
 		return err
 	}
-
-	member, err := disgox.GetMember(e.Client(), *e.GuildID(), e.User().ID)
-	if err != nil {
-		return err
-	}
-
-	update, err := p.render(e.Ctx, e.Client(), *e.GuildID(), member, e.User().ID)
-	if err != nil {
-		return err
-	}
-
-	_, err = e.UpdateInteractionResponse(update)
-	return err
 }
 
-// render builds a member's profile card message. invokerID is who ran the command; the refresh
-// button is only added when the card is their own.
-func (p *profileCards) render(ctx context.Context, client *bot.Client, guildID snowflake.ID, member discord.Member, invokerID snowflake.ID) (discord.MessageUpdate, error) {
+// renderCard builds a member's profile card message.
+func (p *profileCards) renderCard(ctx context.Context, client *bot.Client, guildID snowflake.ID, member discord.Member) (discord.MessageUpdate, error) {
 	card, err := p.load(ctx, client, guildID, member)
 	if err != nil {
 		return discord.MessageUpdate{}, err
@@ -89,25 +123,44 @@ func (p *profileCards) render(ctx context.Context, client *bot.Client, guildID s
 		return discord.MessageUpdate{}, err
 	}
 
-	components := []discord.LayoutComponent{}
-	if invokerID == member.User.ID {
-		components = append(components, p.refreshRow())
+	return profileMessage(file, profileViewCard, member.User.ID), nil
+}
+
+// renderGraph builds a member's activity graph message, the same graph as
+// /activity-chart member over its default range.
+func (p *profileCards) renderGraph(ctx context.Context, client *bot.Client, guildID snowflake.ID, memberID snowflake.ID) (discord.MessageUpdate, error) {
+	file, err := p.charts.draw(ctx, client, guildID, &memberID, activityChartDefaultDays)
+	if err != nil {
+		return discord.MessageUpdate{}, err
+	}
+
+	return profileMessage(file, profileViewGraph, memberID), nil
+}
+
+// profileMessage is a profile message showing a view, with a button to switch to the other view
+// followed by one to refresh it.
+func profileMessage(file *discord.File, view profileView, memberID snowflake.ID) discord.MessageUpdate {
+	other, otherEmoji := profileViewGraph, emojis.EmojiGraph
+	if view == profileViewGraph {
+		other, otherEmoji = profileViewCard, emojis.EmojiCard
+	}
+
+	components := []discord.LayoutComponent{
+		discord.NewActionRow(
+			discord.NewSecondaryButton("", fmt.Sprintf("/server-profile/%s/%s", other, memberID)).
+				WithEmoji(emojis.Component(otherEmoji)),
+			discord.NewSecondaryButton("", fmt.Sprintf("/server-profile/%s/%s", view, memberID)).
+				WithEmoji(emojis.Component(emojis.EmojiRefresh)),
+		),
 	}
 
 	return discord.MessageUpdate{
 		Files: []*discord.File{file},
-		// drops the previous card when the message is updated.
+		// drops the previous image when the message is updated.
 		Attachments: &[]discord.AttachmentUpdate{},
 		Embeds:      &[]discord.Embed{},
 		Components:  &components,
-	}, nil
-}
-
-func (p *profileCards) refreshRow() discord.ActionRowComponent {
-	return discord.NewActionRow(
-		discord.NewSecondaryButton("", "/server-profile/refresh").
-			WithEmoji(emojis.Component(emojis.EmojiRefresh)),
-	)
+	}
 }
 
 type serverProfileCommand struct {
@@ -137,7 +190,10 @@ func (c *serverProfileCommand) Register(r handler.Router) {
 	r.SlashCommand("/", c.profile)
 	r.Group(func(r handler.Router) {
 		r.Use(handlers.RequireOriginalInvoker)
-		r.ButtonComponent("/refresh", c.cards.refresh)
+		r.ButtonComponent("/card/{member}", c.cards.show(profileViewCard))
+		r.ButtonComponent("/graph/{member}", c.cards.show(profileViewGraph))
+		// the refresh button on cards sent before the graph view was added.
+		r.ButtonComponent("/refresh", c.cards.show(profileViewCard))
 	})
 }
 

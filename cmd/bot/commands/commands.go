@@ -28,8 +28,9 @@ var guildOnly = []discord.InteractionContextType{
 // GlobalCommands returns the commands available in every guild.
 func GlobalCommands(cfg *config.Config, db *database.Database) []Command {
 	// /server-profile and the "Get User's Profile" context menu draw the same card, so they
-	// share its image cache.
-	profileCards := newProfileCards(db)
+	// share its image cache. Their graph view is drawn by /activity-chart.
+	activityCharts := newActivityChartCommand(db)
+	profileCards := newProfileCards(db, activityCharts)
 
 	return []Command{
 		// moderation
@@ -40,7 +41,7 @@ func GlobalCommands(cfg *config.Config, db *database.Database) []Command {
 		newServerProfileCommand(profileCards),
 		newUserProfileMenuCommand(profileCards),
 		newServerLeaderboardCommand(db),
-		newActivityChartCommand(db),
+		activityCharts,
 		newMigrateMemberProfileCommand(cfg, db),
 		newClaimRolesCommand(db),
 

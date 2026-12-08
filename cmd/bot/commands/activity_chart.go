@@ -162,35 +162,68 @@ func (c *activityChartCommand) refresh(_ discord.ButtonInteractionData, e *handl
 
 // render builds a chart message: the server's when memberID is nil, otherwise the member's.
 func (c *activityChartCommand) render(ctx context.Context, client *bot.Client, guildID snowflake.ID, memberID *snowflake.ID, days int) (discord.MessageUpdate, error) {
-	settings, err := c.db.Guilds.GetActivitySettings(ctx, guildID, database.ActivityTypeChat)
+	days = clampChartDays(days)
+	file, err := c.draw(ctx, client, guildID, memberID, days)
 	if err != nil {
 		return discord.MessageUpdate{}, err
-	}
-	if !settings.IsEnabled {
-		return discord.MessageUpdate{}, disgox.UserErrorf("Chat activity tracking is not enabled for this server.")
 	}
 
-	days = max(1, min(days, database.MaxDailyPointsDays))
+	refreshMember := snowflake.ID(0)
+	if memberID != nil {
+		refreshMember = *memberID
+	}
+
+	return discord.MessageUpdate{
+		Files: []*discord.File{file},
+		// drops the previous chart when the message is updated.
+		Attachments: &[]discord.AttachmentUpdate{},
+		Embeds:      &[]discord.Embed{},
+		Components: &[]discord.LayoutComponent{
+			discord.NewActionRow(
+				discord.NewSecondaryButton("", fmt.Sprintf("/activity-chart/refresh/%s/%d", refreshMember, days)).
+					WithEmoji(emojis.Component(emojis.EmojiRefresh)),
+			),
+		},
+	}, nil
+}
+
+// clampChartDays keeps a chart's range between 1 day and the most days of points kept.
+func clampChartDays(days int) int {
+	return max(1, min(days, database.MaxDailyPointsDays))
+}
+
+// draw draws a chart as a PNG attachment: the server's when memberID is nil, otherwise the
+// member's. It's also drawn for the graph view of /server-profile.
+func (c *activityChartCommand) draw(ctx context.Context, client *bot.Client, guildID snowflake.ID, memberID *snowflake.ID, days int) (*discord.File, error) {
+	settings, err := c.db.Guilds.GetActivitySettings(ctx, guildID, database.ActivityTypeChat)
+	if err != nil {
+		return nil, err
+	}
+	if !settings.IsEnabled {
+		return nil, disgox.UserErrorf("Chat activity tracking is not enabled for this server.")
+	}
+
+	days = clampChartDays(days)
 	points, err := c.db.Leaderboards.DailyPoints(ctx, guildID, memberID, database.ActivityTypeChat, days)
 	if err != nil {
-		return discord.MessageUpdate{}, err
+		return nil, err
 	}
 
 	summary, err := c.db.Leaderboards.ActivitySummary(ctx, guildID, memberID, database.ActivityTypeChat)
 	if err != nil {
-		return discord.MessageUpdate{}, err
+		return nil, err
 	}
 
 	hours, err := c.db.Leaderboards.HourlyPoints(ctx, guildID, memberID, database.ActivityTypeChat, days)
 	if err != nil {
-		return discord.MessageUpdate{}, err
+		return nil, err
 	}
 
 	var top []database.TopActivityMember
 	if memberID == nil && activityChartTopMembers > 0 {
 		top, err = c.db.Leaderboards.TopActivityMembers(ctx, guildID, database.ActivityTypeChat, days, activityChartTopMembers)
 		if err != nil {
-			return discord.MessageUpdate{}, err
+			return nil, err
 		}
 	}
 
@@ -233,30 +266,14 @@ func (c *activityChartCommand) render(ctx context.Context, client *bot.Client, g
 
 	fonts, err := render.DefaultFonts()
 	if err != nil {
-		return discord.MessageUpdate{}, err
+		return nil, err
 	}
 	b, err := render.PNG(card, fonts, render.Scale)
 	if err != nil {
-		return discord.MessageUpdate{}, err
+		return nil, err
 	}
 
-	refreshMember := snowflake.ID(0)
-	if memberID != nil {
-		refreshMember = *memberID
-	}
-
-	return discord.MessageUpdate{
-		Files: []*discord.File{discord.NewFile("activity-chart.png", "", bytes.NewReader(b))},
-		// drops the previous chart when the message is updated.
-		Attachments: &[]discord.AttachmentUpdate{},
-		Embeds:      &[]discord.Embed{},
-		Components: &[]discord.LayoutComponent{
-			discord.NewActionRow(
-				discord.NewSecondaryButton("", fmt.Sprintf("/activity-chart/refresh/%s/%d", refreshMember, days)).
-					WithEmoji(emojis.Component(emojis.EmojiRefresh)),
-			),
-		},
-	}, nil
+	return discord.NewFile("activity-chart.png", "", bytes.NewReader(b)), nil
 }
 
 // subject returns the title and icon of a chart: the server's name and icon, or the member's

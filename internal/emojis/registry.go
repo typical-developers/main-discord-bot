@@ -18,6 +18,8 @@ var (
 	EmojiPreviousArrow Emoji = "previous_arrow"
 	EmojiNextArrow     Emoji = "next_arrow"
 	EmojiRefresh       Emoji = "refresh"
+	EmojiGraph         Emoji = "graph"
+	EmojiCard          Emoji = "card"
 
 	EmojiRename    Emoji = "rename"
 	EmojiLock      Emoji = "lock"
@@ -29,7 +31,7 @@ var (
 
 // required are the emojis the bot uses. Load fails if any of them aren't uploaded.
 var required = []Emoji{
-	EmojiPreviousArrow, EmojiNextArrow, EmojiRefresh,
+	EmojiPreviousArrow, EmojiNextArrow, EmojiRefresh, EmojiGraph, EmojiCard,
 	EmojiRename, EmojiLock, EmojiUnlock, EmojiUserLimit, EmojiReclaim, EmojiClose,
 }
 
